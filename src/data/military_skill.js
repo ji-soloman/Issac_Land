@@ -1,3 +1,35 @@
+// ── 技能公共工具 ─────────────────────────────────────────────
+// "攻击"= 一次普通攻击的伤害公式（物理攻击 + 魔法攻击），和 battleSystem 的 Player.attack 一致
+function attackDmg(player) {
+  return {
+    physical: Math.round(player.stats?.physical_attack ?? 0),
+    magic: Math.round(player.stats?.spell_attack ?? 0),
+  };
+}
+// "武器等级""防具等级"：装备系统还没有，先用兵组自身等级兜底（和罗睺一斩的做法一致），
+// 以后有了 equipments.weapon / equipments.armor 会自动生效
+function weaponLevel(player) {
+  return player.equipments?.weapon?.level ?? player.level ?? 1;
+}
+function armorLevel(player) {
+  return player.equipments?.armor?.level ?? player.level ?? 1;
+}
+// 目标"身后的1个目标"：站位队列里紧挨在后面的那一个（已阵亡则没有，不往后顺延，
+// 规则同 getNearbyTroops）
+function behindOf(target) {
+  const lineup = target?.owner?.troops ?? [];
+  const idx = lineup.indexOf(target);
+  const t = idx === -1 ? null : lineup[idx + 1];
+  return t && t.isAlive?.() ? t : null;
+}
+// 敌方存活兵组按站位从前到后排列（多路时同一站位下标的放在一起，路的顺序不变）
+function enemiesByStation(player) {
+  return player.getEnemies()
+    .map((t, i) => ({ t, i, idx: t.owner?.troops?.indexOf(t) ?? 0 }))
+    .sort((a, b) => a.idx - b.idx || a.i - b.i)
+    .map(e => e.t);
+}
+
 export const MILITARY_SKILL = {
   explore_terrain: {
     name: '探索地区',
@@ -318,8 +350,25 @@ export const MILITARY_SKILL = {
   },
   magic_fire_lv4_1: {
     name: '火舞旋风',
+    type: 'initiative',
     level: 4,
-    des: '对敌方目标使用，造成3×魔法攻击的魔法伤害，并对其和其身后的1个目标施加3轮【烧伤】状态。'
+    des: '对敌方目标使用，造成3×魔法攻击的魔法伤害，并对其和其身后的1个目标施加3轮【烧伤】状态。',
+    cost: { mana: 3 }, // 描述未写消耗，按4级技能暂定
+    effect: 11,
+    term: {
+      buff: [3],
+    },
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = { physical: 0, magic: Math.round((player.stats?.spell_attack ?? 0) * 3) };
+      player.dealDamage(target, dmg);
+      // 对主目标和其身后的1个目标施加3轮烧伤（主目标被打死就不施加给它）
+      [target, behindOf(target)].forEach(t => {
+        if (t && t.isAlive?.()) player.applyBuff(t, 3, 3);
+      });
+      return dmg;
+    },
   },
   magic_ice_lv1_1: {
     name: '寒冰盾',
@@ -402,8 +451,25 @@ export const MILITARY_SKILL = {
   },
   magic_ice_lv4_1: {
     name: '飞檐溅雪',
+    type: 'initiative',
     level: 4,
     des: '对目标造成3×武器等级的魔法伤害，然后令其进入2轮【恐惧】和【衰弱】状态。',
+    cost: { mana: 3 }, // 描述未写消耗，按4级技能暂定
+    effect: 10,
+    term: {
+      buff: [6, 9],
+    },
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = { physical: 0, magic: 3 * weaponLevel(player) };
+      player.dealDamage(target, dmg);
+      if (target.isAlive?.()) {
+        player.applyBuff(target, 6, 2); // 恐惧
+        player.applyBuff(target, 9, 2); // 衰弱
+      }
+      return dmg;
+    },
   },
   nomad_fight_lv1_1: {
     name: '破甲击',
@@ -561,13 +627,45 @@ export const MILITARY_SKILL = {
   },
   lightning_lv1_1: {
     name: '闪电链',
+    type: 'initiative',
     level: 1,
     des: '对目标和目标身后的1个目标造成等同于自身魔法攻击的魔法伤害。',
+    cost: { mana: 1 }, // 描述未写消耗，按1级技能暂定
+    effect: 5,
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = { physical: 0, magic: Math.round(player.stats?.spell_attack ?? 0) };
+      const behind = behindOf(target); // 先找好身后的目标，避免主目标阵亡后站位判断受影响
+      player.dealDamage(target, dmg);
+      if (behind) player.dealDamage(behind, dmg);
+      return dmg;
+    },
   },
   lightning_lv2_1: {
     name: '雷霆一击',
+    type: 'initiative',
     level: 2,
-    des: '攻击任意目标并造成3×武器等级的溅射伤害。'
+    des: '攻击任意目标并造成3×武器等级的溅射伤害。',
+    cost: { mana: 1 }, // 描述未写消耗，按2级技能暂定
+    effect: 6,
+    term: {
+      dam_3: true,
+    },
+    /**
+     * 对主目标进行一次攻击；溅射数量描述未写明，按约定用 getNearbyTroops 默认值
+     * （前后各1个），溅射伤害类型描述未写明，按雷系暂定为魔法伤害。
+     */
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const nearby = player.getNearbyTroops(target);
+      const dmg = attackDmg(player);
+      player.dealDamage(target, dmg);
+      const splash = { physical: 0, magic: 3 * weaponLevel(player) };
+      nearby.forEach(t => player.dealDamage(t, splash));
+      return dmg;
+    },
   },
   lightning_lv3_1: {
     name: '惊雷',
@@ -575,19 +673,67 @@ export const MILITARY_SKILL = {
   },
   wind_lv1_1: {
     name: '疾风刃',
+    type: 'initiative',
     level: 1,
-    des: '攻击站位最靠前的3名目标。'
+    des: '攻击站位最靠前的3名目标。',
+    cost: { mana: 1 }, // 描述未写消耗，按1级技能暂定
+    effect: 7,
+    // 目标固定为敌方站位最靠前的3名，自动判定，不需要选择
+    targeting: {
+      auto: true,
+    },
+    skill(player) {
+      const targets = enemiesByStation(player).slice(0, 3);
+      if (targets.length === 0) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      targets.forEach(t => player.dealDamage(t, dmg));
+      player.log(`${player.displayName}的疾风刃命中了${targets.map(t => t.displayName).join('、')}`);
+      return dmg;
+    },
   },
   wind_lv1_2: {
     name: '快攻',
+    type: 'initiative',
     level: 1,
     cost: { mana: 0 },
-    des: '攻击任意1名目标，并额外造成2点魔法伤害。'
+    effect: 2, // 不耗魔力且比普通攻击多2点魔法伤害，AI 会优先于普通攻击使用
+    des: '攻击任意1名目标，并额外造成2点魔法伤害。',
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      dmg.magic += 2;
+      player.dealDamage(target, dmg);
+      return dmg;
+    },
   },
   wind_lv3_1: {
     name: '借风',
+    type: 'initiative',
     level: 2,
-    des: '攻击站位最靠后的目标，并令自身和己方站位最靠前的目标进入【凤隐】状态，持续2轮。'
+    des: '攻击站位最靠后的目标，并令自身和己方站位最靠前的目标进入【凤隐】状态，持续2轮。',
+    cost: { mana: 2 }, // 描述未写消耗，按2级技能暂定
+    effect: 6,
+    term: {
+      buff: [15],
+    },
+    // 目标固定为敌方站位最靠后的存活兵组，自动判定，不需要选择
+    targeting: {
+      auto: true,
+    },
+    skill(player) {
+      const enemies = enemiesByStation(player);
+      const target = enemies[enemies.length - 1];
+      const dmg = attackDmg(player);
+      if (target) {
+        player.log(`${player.displayName}借风攻击了站位最靠后的${target.displayName}`);
+        player.dealDamage(target, dmg);
+      }
+      // 自身 + 己方站位最靠前的存活兵组（可能就是自己）进入2轮凤隐
+      const allyFront = (player.owner?.troops ?? []).find(t => t.isAlive?.());
+      [...new Set([player, allyFront].filter(Boolean))].forEach(t => player.applyBuff(t, 15, 2));
+      return target ? dmg : { physical: 0, magic: 0 };
+    },
   },
   wind_lv4_1: {
     name: '罗天剑舞',
@@ -595,18 +741,61 @@ export const MILITARY_SKILL = {
   },
   mutation_blood_lv1_1: {
     name: '血刺',
+    type: 'initiative',
     level: 1,
-    des: '攻击任意目标并额外造成1×魔法攻击的魔法伤害。'
+    des: '攻击任意目标并额外造成1×魔法攻击的魔法伤害。',
+    cost: { mana: 1 }, // 描述未写消耗，按1级技能暂定
+    effect: 4,
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      dmg.magic += Math.round(player.stats?.spell_attack ?? 0);
+      player.dealDamage(target, dmg);
+      return dmg;
+    },
   },
   mutation_blood_lv2_1: {
     name: '血契',
+    type: 'initiative',
     level: 2,
     des: '令至多3名目标进入【衰弱】状态，持续4轮。',
+    cost: { mana: 1 }, // 描述未写消耗，按2级技能暂定
+    effect: 5,
+    term: {
+      buff: [9],
+    },
+    // "至多3名"：可以选择1~3个敌方目标
+    targeting: {
+      count: [1, 3],
+    },
+    skill(player, targets) {
+      (targets ?? []).forEach(t => player.applyBuff(t, 9, 4));
+      return { physical: 0, magic: 0 }; // 没有造成伤害
+    },
   },
   mutation_blood_lv3_1: {
     name: '血池',
+    type: 'initiative',
     level: 3,
     des: '攻击目标并额外造成3×魔法攻击的真实伤害，造成伤害的20%恢复自身体力。',
+    cost: { mana: 2 }, // 描述未写消耗，按3级技能暂定
+    effect: 9,
+    /**
+     * "造成伤害"按这次攻击实际结算的总伤害（dealDamage 返回的 total，已含增伤/减伤，
+     * 护甲吸收的部分也算），20% 四舍五入后恢复自身体力。
+     */
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      dmg.pure = Math.round((player.stats?.spell_attack ?? 0) * 3);
+      const result = player.dealDamage(target, dmg);
+      const heal = Math.round((result.total ?? 0) * 0.2);
+      const healed = player.healHp(player, heal);
+      if (healed > 0) player.log(`${player.displayName}通过血池恢复了${healed}点体力`);
+      return dmg;
+    },
   },
   mutation_blood_lv4_1: {
     name: '血海',
@@ -614,23 +803,90 @@ export const MILITARY_SKILL = {
   },
   berserk_might_lv1_1: {
     name: '狂龙震',
+    type: 'initiative',
     level: 1,
     des: '攻击目标并为自身增加等同于双方血量之差的护甲（至多为10）。',
+    cost: { mana: 1 }, // 描述未写消耗，按1级技能暂定
+    effect: 4,
+    /** 血量之差按攻击结算后双方的当前生命计算（取绝对值），至多10点 */
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      player.dealDamage(target, dmg);
+      const diff = Math.min(10, Math.abs((player.currentHp ?? 0) - Math.max(0, target.currentHp ?? 0)));
+      if (diff > 0) player.grantArmor(player, diff);
+      return dmg;
+    },
   },
   berserk_might_lv2_1: {
     name: '猛虎破',
+    type: 'initiative',
     level: 2,
     des: '攻击目标并造成6×防具等级点无视护甲的物理伤害。',
+    cost: { mana: 1 }, // 描述未写消耗，按2级技能暂定
+    effect: 6,
+    /** 一次普通攻击（正常计算护甲）+ 一段单独结算、无视护甲的 6×防具等级 物理伤害 */
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      player.dealDamage(target, dmg);
+      const extra = { physical: 6 * armorLevel(player) };
+      if (target.isAlive?.()) player.dealDamage(target, extra, { ignoreArmor: true });
+      return { physical: dmg.physical + extra.physical, magic: dmg.magic };
+    },
   },
   berserk_might_lv3_1: {
     name: '伏龙枪',
+    type: 'initiative',
     level: 3,
     des: '攻击任意目标并令其进入【疲惫】状态，持续2轮。',
+    cost: { mana: 2 }, // 描述未写消耗，按3级技能暂定
+    effect: 7,
+    term: {
+      buff: [5],
+    },
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      const result = player.dealDamage(target, dmg);
+      if (result.hit && target.isAlive?.()) player.applyBuff(target, 5, 2);
+      return dmg;
+    },
   },
   berserk_might_lv4_1: {
     name: '无敌无我',
+    type: 'initiative',
     level: 4,
     des: '可以在处于控制类异常状态时使用；令自身进入【皇威】状态，持续2轮；攻击目标并造成2×物理攻击的物理伤害，并造成等同于造成伤害的溅射伤害。',
+    cost: { mana: 3 }, // 描述未写消耗，按4级技能暂定
+    effect: 12,
+    // 标记：处于控制类异常状态（眩晕/疲惫/恐惧/冰冻）时也能使用——这时本回合只能选这个技能。
+    // usableUnder 可以写 buff 类型（'control'）或具体 buff key，由 military_buff.js 的 skipTurnUnlessMarked 读取
+    usableUnder: ['control'],
+    term: {
+      buff: [13],
+      dam_3: true,
+    },
+    /**
+     * 先进入2轮【皇威】（进入时会解除自身的控制类和弱化类状态，且本次攻击就能享受+10%增伤），
+     * 再对目标造成 2×物理攻击 的物理伤害；溅射数量描述未写明，按约定前后各1个，
+     * 每个溅射目标受到等同于主目标实际受到伤害（dealDamage 返回的 total）的物理伤害。
+     */
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      player.applyBuff(player, 13, 2);
+      const nearby = player.getNearbyTroops(target);
+      const dmg = { physical: Math.round((player.stats?.physical_attack ?? 0) * 2) };
+      const result = player.dealDamage(target, dmg);
+      if (result.hit && result.total > 0) {
+        nearby.forEach(t => player.dealDamage(t, { physical: result.total }));
+      }
+      return dmg;
+    },
   },
   berserk_might_lv5_1: {
     name: '天龙扑月',

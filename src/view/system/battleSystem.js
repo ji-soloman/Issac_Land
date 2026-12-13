@@ -99,22 +99,9 @@ function inferIgnoreArmor(components) {
   return activeKeys.every(key => DAMAGE_TYPE[key].ignoreArmor);
 }
 
-/**
- * buff 分类表 —— 用于"免疫控制类/免疫弱化类"这类效果的判定（例如玄藏、守护、无双）。
- * 新增的 buff 如果需要参与这类免疫判定，把它的 key 加入对应集合即可，不需要改动别处逻辑。
- * 目前只做"是否允许施加”的拦截判定，不涉及"无法行动"类效果本身的回合跳过（那是另一套
- * 尚未实装的机制），仅用于让骸骨护盾（施加玄藏）等技能对未来的控制类效果产生实际免疫效果。
- */
-const CONTROL_BUFF_KEYS = new Set([1, 5, 6, 8]);     // 眩晕/疲惫/恐惧/冰冻——"无法行动"类控制效果
-const DEBUFF_BUFF_KEYS  = new Set([3, 4, 9, 10]);    // 烧伤/中毒/衰弱/溺水——伤害/削弱类弱化效果
-const CONTROL_IMMUNE_BUFF_KEYS = new Set([11, 16]);  // 振奋/玄藏——持有时免疫控制类
-const DEBUFF_IMMUNE_BUFF_KEYS  = new Set([12, 17]);  // 无双/守护——持有时免疫弱化类
-
-/** 判断目标身上是否持有 keySet 集合里的任意一个、且剩余轮次>0的 buff */
-function hasActiveBuffFromSet(troop, keySet) {
-  if (!troop?.buffs) return false;
-  return Object.keys(troop.buffs).some(k => (troop.buffs[k] ?? 0) > 0 && keySet.has(Number(k)));
-}
+// 说明：异常状态的实际效果都不在这里硬编码，而是由 military_buff.js 里各 buff 的 trigger 在对应时机处理：
+//   免疫异常（玄藏/振奋/无双/守护等）——"即将进入异常状态"时机 onBeforeApplyBuff（见 Player.applyBuff）；
+//   无法行动（眩晕/疲惫/恐惧/冰冻等）——"即将进入回合"时机 onBeforeTurn（见 _processNextTurn）。
 
 /**
  * 判断一个兵组当前是否"存在于战场上"——统一入口，供所有"这个目标还在不在场上"的
@@ -1906,7 +1893,7 @@ export class BattleSystem {
    *          具体是否要对本次事件生效由 trigger 函数自己判断，例如诅咒的
    *          onUseSkill 里会检查 ctx.actor === meta.holder，只对buff持有者自己生效）
    *
-   * @param {string} hookName - 触发时机名，例如 'onUseSkill'、'onRoundEnd'、'onBeforeDamage'
+   * @param {string} hookName - 触发时机名，例如 'onUseSkill'、'onRoundEnd'、'onBeforeDamage'、'onBeforeApplyBuff'、'onBeforeTurn'
    * @param {object} [ctx]    - 传给每个 trigger 函数的事件数据，函数可直接修改它
    * @returns {object} ctx（便于调用方链式读取被修改后的结果）
    */
@@ -1952,6 +1939,37 @@ export class BattleSystem {
 
     const troop = this.turnOrder[this._turnIndex];
     this._highlightActiveTroop(troop);
+
+    // 即将进入回合：广播 onBeforeTurn，让 buff 决定这次回合是否跳过 / 只能使用哪些技能
+    // （例如眩晕/疲惫/恐惧/冰冻：跳过回合，除非兵组身上有带对应标记的技能，见 military_buff.js）
+    const turnCtx = this._fireBuffTrigger('onBeforeTurn', {
+      actor: troop,
+      round: this.round,
+      skipped: false,       // true = 跳过本次回合
+      skipText: '',         // 跳过时写进战斗记录的文字（缺省用通用文字）
+      allowedSkills: null,  // null = 不限制；Set = 本回合只能使用这些技能（普通攻击也不能用）
+      restrictedBy: [],     // 造成限制的状态名称，用于战斗记录
+    });
+
+    // 被限制只能用某些技能时：其中没有一个是负担得起的主动技能，也跳过回合
+    if (!turnCtx.skipped && turnCtx.allowedSkills) {
+      const usable = (troop.activeSkills ?? [])
+        .filter(({ key, skill }) => turnCtx.allowedSkills.has(key) && troop.canAfford(skill.cost));
+      if (usable.length === 0) {
+        turnCtx.skipped = true;
+        turnCtx.skipText = `${troop.displayName}处于【${turnCtx.restrictedBy.join('】【')}】状态，没有可以使用的技能，无法行动`;
+      }
+    }
+
+    if (turnCtx.skipped) {
+      this._turnAllowedSkills = null;
+      this._logBattle(turnCtx.skipText || `${troop.displayName}无法行动`);
+      this.scene.time.delayedCall(450, () => this._advanceTurn());
+      return;
+    }
+
+    // 本回合可用技能限制（null 为不限制），行动菜单置灰 / AI 选择 / 执行前校验都读这个
+    this._turnAllowedSkills = turnCtx.allowedSkills;
     this._logBattle(`${troop.displayName} 的回合开始`);
 
     if (troop.owner?.isPlayer) {
@@ -1959,6 +1977,16 @@ export class BattleSystem {
     } else {
       this._aiChooseAction(troop);
     }
+  }
+
+  /**
+   * 当前回合某个行动是否被允许（受 onBeforeTurn 里 buff 设置的 allowedSkills 限制）：
+   * 没有限制时全部允许；有限制时只允许名单里的技能，普通攻击不允许。
+   */
+  _isActionAllowed(actionKey) {
+    const allowed = this._turnAllowedSkills;
+    if (!allowed) return true;
+    return actionKey !== 'normal_attack' && allowed.has(actionKey);
   }
 
   /**
@@ -2124,7 +2152,8 @@ export class BattleSystem {
       fontSize: '13px', color: THEME_COLOR_HEX, fontStyle: 'bold', padding: { top: 4 },
     }).setOrigin(0, 0.5));
 
-    // 技能按钮横向居中排列
+    // 技能按钮横向居中排列。本回合被限制只能用某些技能时（_turnAllowedSkills），
+    // 其余行动（含普通攻击）照常显示但置灰不可点，见 _addActionBtn
     const actions = [
       // 普通攻击的图标素材文件名是 attack.png，和技能图标同一个目录（assets/military/skill/）
       { label: '普通攻击', actionKey: 'normal_attack', cost: null, des: null, iconKey: 'attack' },
@@ -2155,7 +2184,8 @@ export class BattleSystem {
    * @param {number} iconY - 图标中心 y（panel 局部坐标）
    */
   _addActionBtn(panel, troop, cx, iconY, btnW, iconSize, label, actionKey, cost, des, iconKey) {
-    const affordable = troop.canAfford(cost);
+    // 本回合不允许的行动（被状态限制）和负担不起的一样置灰不可点
+    const affordable = this._isActionAllowed(actionKey) && troop.canAfford(cost);
     const manaCost = cost?.mana ?? 0;
 
     // 技能图标（DOM img，参考兵组展示界面的做法，object-fit:contain；素材缺失静默隐藏）。
@@ -2723,6 +2753,7 @@ export class BattleSystem {
   // ── AI 回合：自动选择行动与目标 ─────────────────────
   _aiChooseAction(troop) {
     const actionKey = this._aiChooseActionKey(troop);
+    if (!actionKey) { this._advanceTurn(); return; } // 没有任何可执行的行动
     const isSkill = actionKey !== 'normal_attack';
     const isAuto  = isSkill && MILITARY_SKILL[actionKey]?.targeting?.auto;
 
@@ -2746,9 +2777,11 @@ export class BattleSystem {
    * 普通攻击默认 effect=1，没有 cost（永远可负担），作为保底选项。
    */
   _aiChooseActionKey(troop) {
-    const options = [{ actionKey: 'normal_attack', effect: 1 }];
+    // 本回合被状态限制只能用某些技能时，只在允许的技能里选，没有普通攻击保底
+    const options = this._isActionAllowed('normal_attack') ? [{ actionKey: 'normal_attack', effect: 1 }] : [];
 
     for (const { key, skill } of troop.activeSkills ?? []) {
+      if (!this._isActionAllowed(key)) continue;          // 本回合不允许使用，跳过
       if (!troop.canAfford(skill.cost)) continue; // 消耗条件不满足，跳过
 
       const { candidates } = this._getTargetCandidates(troop, key);
@@ -2757,6 +2790,7 @@ export class BattleSystem {
       options.push({ actionKey: key, effect: skill.effect ?? 0 });
     }
 
+    if (options.length === 0) return null; // 没有任何可执行的行动（被限制的技能都没有可选目标等）
     const maxEffect = Math.max(...options.map(o => o.effect));
     const best = options.filter(o => o.effect === maxEffect);
     return best[Math.floor(Math.random() * best.length)].actionKey;
@@ -2960,7 +2994,18 @@ export class BattleSystem {
     // "-0"飘字，所以这里标记的 _deathPending 一定会被消费到）。
     // _deathPending 防止同一个目标被重复标记。
     if (target.currentHp <= 0 && !target._dead && !target._deathPending) {
-      target._deathPending = true;
+      // 阵亡前钩子：目标自己身上的 buff 声明了 trigger.onBeforeDeath 时（例如【浴火】），
+      // 先给它一次机会阻止这次阵亡（ctx.prevented = true，并自行恢复生命），被阻止就不进入阵亡结算
+      const deathCtx = { target, prevented: false };
+      for (const buffKey of Object.keys(target.buffs ?? {})) {
+        const rounds = target.buffs[buffKey];
+        if (!(rounds > 0)) continue;
+        const fn = MILITARY_BUFF[buffKey]?.trigger?.onBeforeDeath;
+        if (typeof fn !== 'function') continue;
+        fn(deathCtx, { battle: this, holder: target, buffKey, rounds });
+        if (deathCtx.prevented) break;
+      }
+      if (!deathCtx.prevented && target.currentHp <= 0) target._deathPending = true;
     }
   }
 
@@ -3297,6 +3342,27 @@ class Player {
   }
 
   /**
+   * 把目标的生命直接设为 hp（不超过上限）——和 healHp 不同，生命已经归零（正在阵亡）的目标
+   * 也可以用，供【浴火】这类"阵亡时复活"的效果在 onBeforeDeath 里调用。
+   * 已经完成阵亡结算（_dead）或已消逝（_vanished）的目标不能复活。
+   * @param {Player} target
+   * @param {number} [hp] - 复活后的生命，缺省为满生命
+   * @returns {number} 复活后的生命（不能复活时返回 0）
+   */
+  revive(target, hp) {
+    if (!this.battle || !target || target._dead || target._vanished) return 0;
+    const maxHp = target.maxHp ?? target.stats?.hp ?? 0;
+    const newHp = Math.max(1, Math.min(maxHp, Math.round(hp ?? maxHp)));
+    const gain = newHp - (target.currentHp ?? 0);
+    target.currentHp = newHp;
+    target._deathPending = false;
+    const record = this.battle._troopRecordMap.get(target.instanceId);
+    this.battle._updateHpBar(record);
+    this.battle._spawnGainFloater(target, gain, '#2ecc40');
+    return newHp;
+  }
+
+  /**
    * 召唤一个新兵组加入自己所在的队伍（战斗中途），例如罗睺一斩杀死目标后
    * 将其转化为骷髅。受"召唤生物数量上限"（固定为5，与站位队列的战术宽度是
    * 两条独立的规则）限制——达到上限时返回 null（调用方应据此判断是否要
@@ -3323,24 +3389,45 @@ class Player {
    * 若目标已持有同一个 buff，取"现有剩余轮次"与"本次施加轮次"中的较大值——
    * 即刷新时长，不会因为重复施加而叠加轮次数，也不会让已有的更长持续时间被缩短。
    * 施加后立即刷新目标卡牌下方的 buff 图标显示（法力条下方，持续堆放）。
+   *
+   * 真正写入之前，先广播"即将进入状态"的时机 onBeforeApplyBuff（见 military_buff.js 文件头说明，
+   * 每次施加只触发这一次），场上的 buff 可以在这里：
+   *   - 取消这次施加（ctx.cancelled = true），例如玄藏/振奋免疫控制类、无双/守护免疫弱化类——
+   *     被取消时不写任何战斗记录；
+   *   - 修改持续轮次（改 ctx.rounds）；
+   *   - 转换成另一个 buff（改 ctx.buffKey）：直接把"要进入的状态"改掉，不是取消后重新施加，
+   *     所以不会再触发第二次"即将进入"时机；而且一次施加只能被转换一次——第一次修改 buffKey 之后，
+   *     后面的 trigger 再改 buffKey 会被忽略（ctx.converted 为 true 表示已经被转换过）。
+   *     注意：转换之后，广播里还没轮到的 trigger 看到的是新的 buffKey（它们仍可以取消它），
+   *     已经执行过的 trigger 不会再对新状态判定一次。
    * @param {Player} target
    * @param {number|string} key   - MILITARY_BUFF 的 key，例如诅咒是 2
    * @param {number} rounds       - 本次施加的持续轮次数
+   * @returns {boolean} 最终是否施加成功（被取消 / 轮次不合法返回 false）
    */
   applyBuff(target, key, rounds) {
-    if (!this.battle || !target || !(rounds > 0)) return;
+    if (!this.battle || !target || !(rounds > 0)) return false;
 
-    // 免疫判定：控制类/弱化类 buff 若目标当前持有对应的免疫状态（振奋/玄藏免疫控制类，
-    // 无双/守护免疫弱化类），本次施加直接被拦截，不生效。见 CONTROL_BUFF_KEYS 等分类表。
-    const numericKey = Number(key);
-    if (CONTROL_BUFF_KEYS.has(numericKey) && hasActiveBuffFromSet(target, CONTROL_IMMUNE_BUFF_KEYS)) {
-      this.log(`${target.displayName}免疫控制类异常状态，未受到【${MILITARY_BUFF[key]?.name ?? key}】影响`);
-      return;
-    }
-    if (DEBUFF_BUFF_KEYS.has(numericKey) && hasActiveBuffFromSet(target, DEBUFF_IMMUNE_BUFF_KEYS)) {
-      this.log(`${target.displayName}免疫弱化类异常状态，未受到【${MILITARY_BUFF[key]?.name ?? key}】影响`);
-      return;
-    }
+    // 即将进入状态：交给场上所有 buff 的 trigger.onBeforeApplyBuff 判定（取消 / 改轮次 / 转换）。
+    // buffKey 用 getter/setter 包一层，保证"只能被转换一次"：第一次赋值生效并标记 converted，之后的赋值忽略
+    let currentKey = key;
+    let converted = false;
+    const ctxIn = { source: this, target, rounds, cancelled: false };
+    Object.defineProperty(ctxIn, 'buffKey', {
+      enumerable: true,
+      get: () => currentKey,
+      set: (v) => {
+        if (converted || v == null || String(v) === String(currentKey)) return;
+        currentKey = v;
+        converted = true;
+      },
+    });
+    Object.defineProperty(ctxIn, 'converted', { enumerable: true, get: () => converted });
+    const ctx = this.battle._fireBuffTrigger('onBeforeApplyBuff', ctxIn);
+    if (ctx.cancelled) return false;
+    if (!(ctx.rounds > 0)) return false;
+    key = currentKey;
+    rounds = ctx.rounds;
 
     if (!target.buffs) target.buffs = {};
 
@@ -3355,6 +3442,14 @@ class Player {
 
     const record = this.battle._troopRecordMap.get(target.instanceId);
     this.battle._updateBuffIcons(record);
+
+    // 进入时钩子：buff 声明了 trigger.onApply 时（例如【振奋】【皇威】进入时解除异常状态），
+    // 在施加成功后对持有者自己调用一次（重复施加刷新时长也会再触发一次）
+    const onApply = MILITARY_BUFF[key]?.trigger?.onApply;
+    if (typeof onApply === 'function') {
+      onApply({ source: this, target }, { battle: this.battle, holder: target, buffKey: key, rounds: target.buffs[key] });
+    }
+    return true;
   }
 
   /**
