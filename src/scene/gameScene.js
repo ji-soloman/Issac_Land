@@ -30,7 +30,7 @@ import { MILITARY_UNIT } from '../data/military_unit.js';
 import { REGION } from '../data/region.js';
 import { BUILDING } from '../data/building.js';
 import { applyRaceCostMods } from '../data/race.js';
-import { ERA, getNextEraMissions } from '../data/era.js';
+import { ERA, getNextEraMissions, markEraFlag } from '../data/era.js';
 import { WONDER } from '../data/wonder.js';
 import { GREAT_PEOPLE } from '../data/great_people.js';
 import { military } from '../system/military.js';
@@ -242,6 +242,7 @@ export class GameScene extends Phaser.Scene {
               switch (actionMilitary) {
                 // 【探索地块】：确认地形
                 case 'explore_terrain':
+                  markEraFlag(data, 'explore_terrain'); // 时代任务记录：执行过探索地形（只记第一次）
                   if (data.military[param.soldier]) {
                     delete data.military[param.soldier].currentStatus;
                   }
@@ -253,6 +254,7 @@ export class GameScene extends Phaser.Scene {
               }
               // 【征集物产】：写入资源并清除士兵状态
               if (actionMilitary.startsWith('get_resource_')) {
+                markEraFlag(data, 'get_resource'); // 时代任务记录：执行过征集物产（只记第一次）
                 if (data.military[param.soldier]) {
                   delete data.military[param.soldier].currentStatus;
                 }
@@ -460,6 +462,7 @@ export class GameScene extends Phaser.Scene {
       // 下一个时代的所有要求都完成了就晋升。放在保存之前，保证晋升结果一起存档。
       // 顺序：先刷新右上角的时代任务面板（让玩家看到本回合的完成情况），再结算晋升；
       // 晋升之后再刷新一次，面板切换成新时代的任务。
+      markEraFlag(data, 'turn_end'); // 时代任务记录：结束过回合（只记第一次）
       this.topInfoBar?.refreshMissionPanel();
       if (this.checkEraPromotion(data)) {
         this.topInfoBar?.refreshMissionPanel();

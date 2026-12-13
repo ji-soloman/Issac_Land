@@ -257,11 +257,12 @@ export class TechTreeSystem {
 
     // ---------- 图标与文字 ----------
     let iconKey = this.scene.textures.exists(`tech_icon_${id}`) ? `tech_icon_${id}` : 'tech_icon_default';
-    const icon = this.scene.add.image(-this.NODE_WIDTH / 2 + this.NODE_HEIGHT * 0.5 + this.ICON_OFFSET_X, 0, iconKey);
-    if (icon.width > 0) {
-      const scale = Math.min((this.NODE_HEIGHT * 0.7) / icon.width, (this.NODE_HEIGHT * 0.7) / icon.height);
-      icon.setScale(scale);
-    }
+    // 图标原图比显示尺寸大很多，直接 setScale 缩小会有锯齿；
+    // 改用 game.addFittedImage（自动生成带 mipmap 的缩小纹理，见 function.js 的 ensureMipTexture），等比放进 70% 节点高度的方框
+    const iconX = -this.NODE_WIDTH / 2 + this.NODE_HEIGHT * 0.5 + this.ICON_OFFSET_X;
+    const iconSize = this.NODE_HEIGHT * 0.7;
+    const icon = game.addFittedImage(this.scene, iconX, 0, iconKey, iconSize, iconSize)
+      ?? this.scene.add.image(iconX, 0, iconKey); // 纹理不存在时兜底（和原来一样显示缺图）
     c.add(icon);
 
     const label = this.scene.add.text(this.TEXT_CENTER_OFFSET, 0, tech.name, {

@@ -6,13 +6,13 @@ function attackDmg(player) {
     magic: Math.round(player.stats?.spell_attack ?? 0),
   };
 }
-// "武器等级""防具等级"：装备系统还没有，先用兵组自身等级兜底（和罗睺一斩的做法一致），
-// 以后有了 equipments.weapon / equipments.armor 会自动生效
+// "武器等级""防具等级"：读取 equipments.weapon / equipments.armor 的等级，
+// 没有装备（或装备没有等级）时默认为 1，不用兵组自身等级替代
 function weaponLevel(player) {
-  return player.equipments?.weapon?.level ?? player.level ?? 1;
+  return player.equipments?.weapon?.level ?? 1;
 }
 function armorLevel(player) {
-  return player.equipments?.armor?.level ?? player.level ?? 1;
+  return player.equipments?.armor?.level ?? 1;
 }
 // 目标"身后的1个目标"：站位队列里紧挨在后面的那一个（已阵亡则没有，不往后顺延，
 // 规则同 getNearbyTroops）
@@ -238,7 +238,7 @@ export const MILITARY_SKILL = {
 
       // 终点：30 点物理伤害
       const endDmg = { physical: 30, magic: 0 };
-      player.dealDamage(endTarget, endDmg);
+      const endResult = player.dealDamage(endTarget, endDmg);
 
       // 溅射：终点前后各1个相邻兵组，12点魔法伤害
       player.getNearbyTroops(endTarget, 1)
@@ -247,7 +247,7 @@ export const MILITARY_SKILL = {
       // 回程（折返）：路径上的目标按原顺序倒序再次各受到 20 点物理伤害
       [...pathTargets].reverse().forEach(t => player.dealDamage(t, { physical: 20, magic: 0 }));
 
-      player.log(`回旋镖收回，终点${endTarget.displayName}共受到${endDmg.physical}点直接伤害`);
+      player.log(`回旋镖收回，终点${endTarget.displayName}共受到${endResult.total}点直接伤害`);
 
       return endDmg;
     },
@@ -577,9 +577,8 @@ export const MILITARY_SKILL = {
       count: [1, 5],
     },
     /**
-     * "武器等级"目前没有对应的装备系统（military_unit.js 里所有兵种的 equipments 都是
-     * 空对象），这里暂时兜底取 player.equipments?.weapon?.level，取不到时退回自身等级
-     * player.level——后续实装真正的武器/装备系统后，直接去掉这个兜底即可自动生效，
+     * "武器等级"读取 player.equipments?.weapon?.level，没有装备时默认为 1（见文件顶部 weaponLevel），
+     * 以后实装装备系统后会自动生效，
      * 不需要改这里的技能逻辑。
      *
      * 每个目标各受到一次"攻击"（物理攻击+魔法攻击）+ 15×武器等级 的额外物理伤害；
@@ -591,9 +590,8 @@ export const MILITARY_SKILL = {
     skill(player, targets) {
       if (!targets || targets.length === 0) return { physical: 0, magic: 0 };
 
-      const weaponLevel = player.equipments?.weapon?.level ?? player.level ?? 1;
       const dmg = {
-        physical: Math.round((player.stats?.physical_attack ?? 0) + 15 * weaponLevel),
+        physical: Math.round((player.stats?.physical_attack ?? 0) + 15 * weaponLevel(player)),
         magic: Math.round(player.stats?.spell_attack ?? 0),
       };
 

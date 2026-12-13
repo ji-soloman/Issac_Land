@@ -1170,16 +1170,20 @@ export class BattleSystem {
 
       const iconContainer = this.scene.add.container(x, y);
 
-      const iconObj = this.scene.textures.exists(iconKey)
-        ? this.scene.add.image(0, 0, iconKey).setDisplaySize(ICON, ICON)
-        : this.scene.add.rectangle(0, 0, ICON, ICON, 0x552222, 0.9).setStrokeStyle(1, 0xffaa33, 0.9);
+      // buff 素材原图比图标大很多，直接 setDisplaySize 缩到 18px 会糊 / 锯齿；
+      // 改用 game.addFittedImage（自动生成带 mipmap 的缩小纹理，见 function.js 的 ensureMipTexture）
+      const iconObj = (this.scene.textures.exists(iconKey)
+        ? game.addFittedImage(this.scene, 0, 0, iconKey, ICON, ICON)
+        : null)
+        ?? this.scene.add.rectangle(0, 0, ICON, ICON, 0x552222, 0.9).setStrokeStyle(1, 0xffaa33, 0.9);
       iconContainer.add(iconObj);
 
-      // 剩余轮次数：图标左下角——永久buff（rounds 为 Infinity，例如嘲讽）不显示这个数字
+      // 剩余轮次数：图标左下角——永久buff（rounds 为 Infinity，例如嘲讽）不显示这个数字。
+      // 字很小，用 2 倍分辨率渲染，避免画布缩放后发糊
       if (Number.isFinite(rounds)) {
         iconContainer.add(this.scene.add.text(-ICON / 2, ICON / 2, `${rounds}`, {
-          fontSize: '9px', color: '#ffffff', fontStyle: 'bold', padding: { top: 2 },
-          stroke: '#000000', strokeThickness: 2,
+          fontSize: '10px', color: '#ffffff', fontStyle: 'bold', padding: { top: 2 },
+          stroke: '#000000', strokeThickness: 2, resolution: 2,
         }).setOrigin(0, 1));
       }
 
@@ -2105,15 +2109,20 @@ export class BattleSystem {
    *
    * @param {string} hookName - 触发时机名，例如 'onUseSkill'、'onRoundEnd'、'onBeforeDamage'、'onBeforeApplyBuff'、'onBeforeTurn'
    * @param {object} [ctx]    - 传给每个 trigger 函数的事件数据，函数可直接修改它
+   * @param {{ priority?: Player[] }} [opts] - priority：优先结算的兵组（按数组顺序），其余按行动顺序
    * @returns {object} ctx（便于调用方链式读取被修改后的结果）
    */
-  _fireBuffTrigger(hookName, ctx = {}) {
+  _fireBuffTrigger(hookName, ctx = {}, opts = {}) {
     const allTroops = [
       ...this.attackers.flatMap(p => p.troops ?? []),
       ...this.defenders.flatMap(p => p.troops ?? []),
     ].filter(t => isOnBattlefield(t));
 
-    const ordered = [...allTroops].sort((a, b) => this._compareByActionOrder(a, b));
+    // opts.priority：按给定顺序优先结算这些兵组身上的 buff，其余兵组再按行动顺序结算。
+    // 例如伤害结算 onBeforeDamage 传 [攻击者, 目标]——先结算自身（攻击者）的 buff，再结算对方（目标）的 buff
+    const priority = [...new Set((opts.priority ?? []).filter(t => t && allTroops.includes(t)))];
+    const rest = allTroops.filter(t => !priority.includes(t)).sort((a, b) => this._compareByActionOrder(a, b));
+    const ordered = [...priority, ...rest];
 
     for (const holder of ordered) {
       if (!holder.buffs) continue;
@@ -3162,16 +3171,21 @@ export class BattleSystem {
       ? (isSkill ? (this._getTauntAdjustedFrontmostEnemies(troop)[0] ?? null) : targetOrTargets)
       : null;
 
+    // 记录本次行动中行动者实际造成的伤害（增伤 / 减伤结算之后的数值），战斗记录用它而不是技能返回的原始数值
+    this._actionDamage = { actor: troop, byTarget: new Map() };
     const components = useNormalAttack
       ? (attackTarget ? troop.attack(attackTarget) : {})
       : troop.useSkill(actionKey, targetOrTargets);
+    const actionDamage = this._actionDamage.byTarget;
+    this._actionDamage = null;
 
-    const totalDmg = sumDamageComponents(components);
     const actionName = useNormalAttack ? '普通攻击' : (MILITARY_SKILL[actionKey]?.name ?? actionKey);
 
     // 日志用主目标（数组的第一个）展示；技能如果命中了多个目标，
     // 其余目标的伤害已经在技能函数内部通过 player.dealDamage() 各自结算，飘字会分别显示
     const primaryTarget = useNormalAttack ? attackTarget : targetOrTargets?.[0];
+    // 主目标在这次行动中实际受到的总伤害（同一行动多次命中会累加；被魅惑等取消的算 0）
+    const totalDmg = primaryTarget ? (actionDamage.get(primaryTarget) ?? 0) : 0;
     if (primaryTarget) {
       // 目标是己方（owner.isPlayer）或本场战斗允许查看敌方体力（revealEnemyHp）时，
       // 才在记录里附带"当前剩余体力"；否则只播报伤害数值
@@ -3188,6 +3202,13 @@ export class BattleSystem {
 
     // 略微延迟后再进入下一个兵组的回合，方便玩家看清本次结算结果
     this.scene.time.delayedCall(450, () => this._advanceTurn());
+  }
+
+  /** 记录行动者在当前这次行动里对某个目标实际造成的伤害（见 _executeAction 的 _actionDamage） */
+  _recordActionDamage(attacker, target, total) {
+    const rec = this._actionDamage;
+    if (!rec || attacker !== rec.actor || !target) return;
+    rec.byTarget.set(target, (rec.byTarget.get(target) ?? 0) + total);
   }
 
   /**
@@ -3567,11 +3588,13 @@ class Player {
     // 里 onUseSkill 钩子对 ctx.cost 的重新赋值是同一套约定，这里同样需要把
     // trigger 可能修改过的 ctx.components 重新读回来，而不是继续用调用方传入的
     // 原始 components，否则 trigger 里对 ctx.components 的重新赋值会被静默忽略。
+    // 结算顺序：先结算自身（攻击者）的 buff，再结算对方（目标）的 buff，最后是场上其他兵组的 buff
     const hookCtx = this.battle._fireBuffTrigger('onBeforeDamage', {
       attacker: this, target, components, cancelled: false,
-    });
+    }, { priority: [this, target] });
 
     if (hookCtx.cancelled) {
+      this.battle._recordActionDamage(this, target, 0);
       return { hit: false, total: 0, components: components ?? {} };
     }
 
@@ -3590,6 +3613,7 @@ class Player {
     components = roundedComponents;
 
     const total = sumDamageComponents(components);
+    this.battle._recordActionDamage(this, target, total);
     const ignoreArmor = options.ignoreArmor ?? inferIgnoreArmor(components);
     this.battle._applyDamage(target, total, { ...options, ignoreArmor });
     this.battle._spawnDamageFloaters(target, components);

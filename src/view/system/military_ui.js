@@ -29,6 +29,8 @@ if (!MILITARY.academy_school) {
     // 的时间差把本该和学院区数量挂钩的限制骗过去。见 academyView.js 里
     // renderBranches/createBranchCard 对 districtCount 的判断，双重把关。
     filter: ({ saveGrids }) => countAcademyDistricts(saveGrids) > 0,
+    // 未解锁（没有已完工的学院区/特区）时卡片上显示的提示，代替默认的【不可用】
+    lockHint: '建造学院区后解锁',
   };
 }
 // "副本"菜单项：紧跟在"学派"后面注册，让它在军事行动卡片网格里排在学派卡片

@@ -153,8 +153,8 @@ export class TopInfoBar {
 
   // ================== 时代任务面板 ==================
   // 位于顶部条的右下角（屏幕右上方，紧贴顶部条下沿）：黑色半透明方板，四角均为圆角，
-  // 显示"进入下一个时代"需要完成的任务。面板大小固定，最多同时显示 3 条任务，
-  // 超过 3 条时鼠标移到面板上用滚轮滚动查看（一次滚一条）。
+  // 显示"进入下一个时代"需要完成的任务。面板大小固定，按行显示（放得下几行就显示几行，
+  // 一条任务可以只显示前几行），内容超出时鼠标移到面板上用滚轮滚动查看（一次滚一行）。
   // 未完成的任务是灰白色文字，完成的是绿色。
   // 面板内容【只在回合结算时】更新（gameScene 的 TURN_FINALISED 里，先更新面板、再结算
   // 时代晋升），所以平时 refresh() 不会重新判断任务；只有第一次显示时会初始化一次。
@@ -171,7 +171,7 @@ export class TopInfoBar {
 
     this.missionLayout = { W, H, x0, y0, HEADER_H, ROW_H, VISIBLE_ROWS };
     this.missionData = [];   // [{ info, done }]
-    this.missionScroll = 0;  // 当前显示的第一条任务的下标
+    this.missionScroll = 0;  // 当前显示的第一行的下标（按换行后的行计）
     this.missionRowTexts = [];
     this._missionInited = false;
 
@@ -187,7 +187,7 @@ export class TopInfoBar {
     }).setOrigin(0.5, 0.5);
     this.container.add(this.missionTitle);
 
-    // 滚动条（任务超过 3 条时才显示）
+    // 滚动条（内容超出可视区域时才显示；可以拖动滑块，也可以点击轨道）
     const trackY = y0 + HEADER_H;
     const trackH = ROW_H * VISIBLE_ROWS;
     this.missionTrack = this.scene.add.rectangle(screenWidth - 7, trackY, 4, trackH, 0xffffff, 0.15).setOrigin(0.5, 0);
@@ -205,8 +205,45 @@ export class TopInfoBar {
         this._missionMapLocked = true;
       }
     });
-    hit.on('pointerout', () => this._releaseMissionMapLock());
+    hit.on('pointerout', () => { if (!this._missionDragging) this._releaseMissionMapLock(); });
     this.container.add(hit);
+
+    // 滚动条支持拖拽：拖动滑块按位置比例滚动（以行为单位吸附）；点击轨道直接跳到对应位置。
+    // 滑块 / 轨道只有 4px 宽，命中区左右各放宽 6px 方便抓取；
+    // 必须放到面板命中区（hit）上层，否则点击会被 hit 挡住。
+    const grabHit = (w, h) => new Phaser.Geom.Rectangle(-6, 0, w + 12, h);
+    this.missionTrack.setInteractive({ hitArea: grabHit(4, trackH), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
+    this.missionThumb.setInteractive({ hitArea: grabHit(4, 20), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true, draggable: true });
+    this.scene.input.setDraggable(this.missionThumb);
+    this.container.bringToTop(this.missionTrack);
+    this.container.bringToTop(this.missionThumb);
+
+    // 指针的 y → 滚动位置（行下标）：thumbTopY 是滑块顶部要放到的 y
+    const scrollToThumbTop = (thumbTopY) => {
+      const thumbH = this.missionThumb.displayHeight;
+      const range = trackH - thumbH;
+      const ratio = range > 0 ? Phaser.Math.Clamp((thumbTopY - trackY) / range, 0, 1) : 0;
+      const next = Math.round(ratio * (this.missionMaxScroll ?? 0));
+      if (next !== this.missionScroll) {
+        this.missionScroll = next;
+        this.renderMissionRows();
+      }
+    };
+    let grabOffset = 0; // 按下时指针相对滑块顶部的偏移，拖动时保持不变，避免滑块跳动
+    this.missionThumb.on('dragstart', (pointer) => {
+      this._missionDragging = true;
+      grabOffset = pointer.y - this.missionThumb.y;
+    });
+    this.missionThumb.on('drag', (pointer) => scrollToThumbTop(pointer.y - grabOffset));
+    this.missionThumb.on('dragend', (pointer) => {
+      this._missionDragging = false;
+      // 松手时指针已经不在面板上，恢复地图交互
+      const { x0, y0, W, H } = this.missionLayout;
+      if (pointer.x < x0 || pointer.x > x0 + W || pointer.y < y0 || pointer.y > y0 + H) this._releaseMissionMapLock();
+    });
+    this.missionTrack.on('pointerdown', (pointer) => {
+      scrollToThumbTop(pointer.y - this.missionThumb.displayHeight / 2); // 点哪里，滑块中心就到哪里
+    });
 
     this._onMissionWheel = (pointer, gameObjects, dx, dy) => {
       const { x0, y0, W, H } = this.missionLayout;
@@ -298,9 +335,10 @@ export class TopInfoBar {
   }
 
   /**
-   * 计算每条任务换行后的高度，并算出最大可滚动位置。所有任务文字大小统一，
-   * 过长的任务自动换行；面板总大小不变，换行多的任务会占掉更多可视高度。
-   * 滚动单位是"一条任务"。
+   * 排版任务：每条任务按宽度自动换行，再把所有任务"摊平"成一行一行（每行记住属于哪条任务、
+   * 在整体内容里的 y 位置）。面板按【行】显示和滚动：可视区域能放下几行就显示几行，
+   * 一条任务没显示完的部分（例如第 2 条的第 2 行）留到滚动后再看，不会因为整条放不下就整条不显示。
+   * 滚轮一次滚一行。
    */
   _layoutMissions() {
     const { W, ROW_H, VISIBLE_ROWS } = this.missionLayout;
@@ -308,36 +346,40 @@ export class TopInfoBar {
     const style = { fontSize: '14px', fontFamily: 'Arial', padding: { top: 2 } };
     const LINE_H = 18, GAP = 8;
 
-    const build = (maxW) => this.missionData.map((m, idx) => {
-      const lines = this._wrapMissionText(`${idx + 1}. ${m.info}`, maxW, style, `（${m.current}/${m.target}）`);
-      return { m, lines, h: lines.length * LINE_H + GAP };
-    });
+    const build = (maxW) => {
+      const rows = [];
+      let y = 0;
+      this.missionData.forEach((m, idx) => {
+        const lines = this._wrapMissionText(`${idx + 1}. ${m.info}`, maxW, style, `（${m.current}/${m.target}）`);
+        lines.forEach((text, li) => rows.push({ text, done: m.done, y: y + li * LINE_H }));
+        y += lines.length * LINE_H + GAP;
+      });
+      const contentH = rows.length ? rows[rows.length - 1].y + LINE_H : 0; // 最后一行的底部
+      return { rows, contentH };
+    };
 
     // 先按没有滚动条的宽度排版，装不下再按有滚动条的宽度重排
-    let blocks = build(W - 20 - 16);
-    let needBar = blocks.reduce((a, b) => a + b.h, 0) > areaH;
-    if (needBar) blocks = build(W - 20 - 22);
+    let layout = build(W - 20 - 16);
+    const needBar = layout.contentH > areaH;
+    if (needBar) layout = build(W - 20 - 22);
 
-    // 最大滚动位置：从第 s 条开始往后的任务刚好能全部装进可视区域的最小 s
-    let maxScroll = blocks.length;
-    let acc = 0;
-    for (let i = blocks.length - 1; i >= 0; i--) {
-      acc += blocks[i].h;
-      if (acc > areaH) break;
-      maxScroll = i;
+    // 最大滚动位置（行下标）：从这一行开始往后的内容能全部装进可视区域的最小下标
+    const { rows, contentH } = layout;
+    let maxScroll = 0;
+    if (needBar) {
+      maxScroll = rows.findIndex(r => contentH - r.y <= areaH);
+      if (maxScroll < 0) maxScroll = Math.max(0, rows.length - 1);
     }
-    if (!needBar) maxScroll = 0;
-    maxScroll = Math.min(maxScroll, Math.max(0, blocks.length - 1));
 
-    this.missionBlocks = blocks;
+    this.missionRows = rows;
     this.missionNeedBar = needBar;
     this.missionMaxScroll = maxScroll;
-    this.missionTotalH = blocks.reduce((a, b) => a + b.h, 0);
+    this.missionTotalH = contentH;
     this.missionLineH = LINE_H;
     this.missionTextStyle = style;
   }
 
-  /** 按当前滚动位置画出任务：从第 missionScroll 条开始往下排，放不下就停（不用遮罩，只创建可见的行） */
+  /** 按当前滚动位置（行下标）画出任务：从第 missionScroll 行开始往下排，完整放得下的行都显示 */
   renderMissionRows() {
     const { x0, y0, HEADER_H, ROW_H, VISIBLE_ROWS } = this.missionLayout;
     this.missionRowTexts.forEach(t => t.destroy());
@@ -348,8 +390,9 @@ export class TopInfoBar {
 
     const areaH = ROW_H * VISIBLE_ROWS;
     const areaTop = y0 + HEADER_H;
+    const rows = this.missionRows;
 
-    if (this.missionBlocks.length === 0) {
+    if (rows.length === 0) {
       const empty = this.scene.add.text(x0 + 20, areaTop + 4, '暂无任务', {
         fontSize: '14px', color: '#9a9a9a', fontFamily: 'Arial', padding: { top: 2 },
       }).setOrigin(0, 0);
@@ -357,19 +400,18 @@ export class TopInfoBar {
       this.missionRowTexts.push(empty);
     }
 
-    let cursor = 0;
-    for (let i = this.missionScroll; i < this.missionBlocks.length; i++) {
-      const { m, lines, h } = this.missionBlocks[i];
-      // 第一条无论多高都显示；之后放不下的就不显示了
-      if (i > this.missionScroll && cursor + h > areaH) break;
-      const t = this.scene.add.text(x0 + 20, areaTop + cursor + 3, lines.join('\n'), {
+    const scrollY = rows[this.missionScroll]?.y ?? 0;
+    for (let i = this.missionScroll; i < rows.length; i++) {
+      const r = rows[i];
+      const top = r.y - scrollY;
+      // 第一行无论如何都显示；之后只显示完整放得下的行
+      if (i > this.missionScroll && top + this.missionLineH > areaH) break;
+      const t = this.scene.add.text(x0 + 20, areaTop + top + 3, r.text, {
         ...this.missionTextStyle,
-        color: m.done ? '#4cd964' : '#c8c8c8',   // 完成：绿色；未完成：灰白色
-        lineSpacing: this.missionLineH - 14 - 2,
+        color: r.done ? '#4cd964' : '#c8c8c8',   // 完成：绿色；未完成：灰白色
       }).setOrigin(0, 0);
       this.container.add(t);
       this.missionRowTexts.push(t);
-      cursor += h;
     }
 
     // 滚动条

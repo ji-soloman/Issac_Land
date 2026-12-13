@@ -1,4 +1,5 @@
 import { REGION } from './region.js';
+import { TECH_TREE } from './tech_tree.js';
 
 // 时代配置表
 //
@@ -20,6 +21,29 @@ import { REGION } from './region.js';
 //                   完成显示 (target/target)，未完成显示 (0/target)。
 //           没有 mission 的时代（或者 mission 里缺 filter 的要求）视为"暂时无法晋升进入"。
 
+// ── 行动记录 ─────────────────────────────────────────
+//
+// 行动列表（actionList）每回合结算后就清空，时代任务判断时已经看不到"执行过什么行动"，
+// 所以回合结算时把"做过某件事"记进存档（只记第一次，布尔值）：
+//   saveData.storage.era_flags = { [记录key]: true }
+// 目前记录的 key（写入位置见 gameScene.js 回合结算）：
+//   explore_terrain  执行过【探索地形】
+//   get_resource     执行过【征集物产】
+//   turn_end         结束过回合（进入过下一回合）
+// 以后新任务要记录别的行动，在结算处调用 markEraFlag(data, 'xxx') 即可。
+
+/** 记录"做过某件事"：已经记录过的直接跳过，不重复写 */
+export function markEraFlag(savedata, key) {
+  if (!savedata || savedata.storage?.era_flags?.[key]) return;
+  if (!savedata.storage || typeof savedata.storage !== 'object') savedata.storage = {};
+  (savedata.storage.era_flags ??= {})[key] = true;
+}
+
+/** 是否做过某件事 */
+export function hasEraFlag(savedata, key) {
+  return savedata?.storage?.era_flags?.[key] === true;
+}
+
 // ── 判断辅助 ─────────────────────────────────────────
 
 /** 遍历所有格点：[gridId, gridData] */
@@ -30,6 +54,12 @@ function allGrids(savedata) {
 /** 该格点是否已建成【圣地】类区域（REGION 里 category.holy 的区域，含元灵专属的圣地） */
 function isHolyGrid(gn) {
   return !!(gn?.region && REGION[gn.region]?.category?.holy);
+}
+
+/** 已解锁的非初始科技数量（初始科技 = 没有前置科技的，如打猎 / 开采 / 首领，开局就解锁） */
+function countResearchedTechs(savedata) {
+  const unlocked = savedata?.tech_tree?.unlocked ?? {};
+  return Object.keys(unlocked).filter(id => unlocked[id] && (TECH_TREE[id]?.requires?.length ?? 0) > 0).length;
 }
 
 /** 该区域是否是【王城】（REGION 里 upgrade_group 为 capital 的特区：荣耀之都/奥术之城/铁血要塞/天启之城） */
@@ -49,7 +79,34 @@ export const ERA = {
     order: 2,
     mission: {
       1: {
-        info: '建造1个区域【圣地】',
+        info: '在【军事】中执行一次【探索地形】',
+        // 回合结算时记录（见 markEraFlag）；探索地形在回合结束时结算，所以结束回合后才算完成
+        filter({ savedata }) {
+          return hasEraFlag(savedata, 'explore_terrain');
+        },
+      },
+      2: {
+        info: '在【军事】中执行一次【征集物产】',
+        filter({ savedata }) {
+          return hasEraFlag(savedata, 'get_resource');
+        },
+      },
+      3: {
+        info: '在【行动】中进入【下一回合】',
+        // 结束过一次回合即完成；旧存档没有记录时，回合数已经大于 1 也算完成
+        filter({ savedata }) {
+          return hasEraFlag(savedata, 'turn_end') || (savedata?.process?.turn ?? 1) > 1;
+        },
+      },
+      4: {
+        info: '科研：解锁1个【科技】',
+        // 研究完成（进入 tech_tree.unlocked）才算，研究中的不算；开局自带的初始科技不算
+        filter({ savedata }) {
+          return countResearchedTechs(savedata) >= 1;
+        },
+      },
+      5: {
+        info: '市政：建造1个区域【圣地】',
         filter({ savedata }) {
           return allGrids(savedata).some(([, gn]) => isHolyGrid(gn));
         },
@@ -62,9 +119,23 @@ export const ERA = {
     order: 3,
     mission: {
       1: {
-        info: '在【圣地】建造1个建筑【神殿】',
+        info: '市政：在【圣地】建造1个建筑【神殿】',
         filter({ savedata }) {
           return allGrids(savedata).some(([, gn]) => isHolyGrid(gn) && !!gn.buildings?.temple);
+        },
+      },
+      2: {
+        info: '军事：训练1个兵组',
+        // 开局自带 2 个兵组，兵组总数（saveData.military）达到 3 个即视为训练过 1 个
+        filter({ savedata }) {
+          return Object.keys(savedata?.military ?? {}).length >= 3;
+        },
+      },
+      3: {
+        info: '建都：训练1艘【移民星舟】并从主城【开拓远方】，建立第二个主城',
+        // 主城（isMain 的格点）数量大于 1
+        filter({ savedata }) {
+          return allGrids(savedata).filter(([, gn]) => gn?.isMain).length > 1;
         },
       }
     }

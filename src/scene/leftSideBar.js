@@ -24,7 +24,17 @@ export class LeftSideBar {
     this.container = this.scene.add.container(barX, barY);
     this.container.setDepth(1000);
 
+    // 按钮从下往上排：数组里越靠前的越靠下。
+    // hidden: true 的按钮暂时隐藏：仍然占着自己的位置（不显示、不能点），
+    // 其他按钮整体往上排，起始高度和它显示时一样；以后要显示改成 false 即可
     const systems = [
+      {
+        key: 'great_people',
+        image: 'great_people_btn',
+        textKey: 'greatPeopleBtn',
+        hidden: true, // 名人系统暂未开放，先隐藏（显示时在"科技"下面）
+        callback: () => { if (this.onGreatPeopleClick) this.onGreatPeopleClick(); }
+      },
       {
         key: 'tech_tree',
         image: 'tech_tree_btn',
@@ -43,12 +53,6 @@ export class LeftSideBar {
         textKey: 'actionListBtn',
         callback: () => { if (this.onActionListClick) this.onActionListClick(); }
       },
-      {
-        key: 'great_people',
-        image: 'great_people_btn',
-        textKey: 'greatPeopleBtn',
-        callback: () => { if (this.onGreatPeopleClick) this.onGreatPeopleClick(); }
-      }
     ];
 
     let currentY = barHeight;
@@ -65,6 +69,13 @@ export class LeftSideBar {
       currentY -= (btnHeight + buttonSpacing);
 
       btn.setPosition(paddingLeft, currentY);
+
+      // 隐藏的按钮：只占位（参与上面的高度计算，handleResize 里也照样占位），不显示、不交互
+      if (system.hidden) {
+        btn.setVisible(false);
+        this.container.add(btn);
+        return;
+      }
 
       btn.setInteractive({
         pixelPerfect: true,
