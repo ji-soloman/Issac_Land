@@ -6,6 +6,16 @@
  *   info     — 物品说明
  *   ref      — 获取途径（可选）
  *   category — 物品分类，见下方 ITEM_CATEGORY
+ *   usableInPackage — （可选）true = 可以在仓库里直接使用（点击格子弹出使用窗口，可选数量）
+ *   use      — （可选）使用一个的效果，目前支持：
+ *                resource: { 资源key: 数量 }  使用后获得资源（culture/food/magic/mine/wealth）
+ *              使用 n 个就获得 n 倍
+ *   usableInBattle — （可选）true = 可以在战斗中使用（战斗界面功能栏的【道具】按钮），每次用 1 个
+ *   battleUse — 战斗中使用的配置：
+ *                targeting: 目标选择，写法同技能的 targeting —— { pool: 'ally' | 'enemy', count, filter }，
+ *                           pool 缺省为己方；auto: true 表示不需要选择目标
+ *                use(user, targets): 实际效果，user 是当前行动的兵组（battleSystem 的 Player 实例，
+ *                           可以调用 healHp / grantArmor / dealDamage / applyBuff / log 等），targets 是选中的目标数组
  *
  * 编号段约定：
  *   11~19    货币
@@ -43,6 +53,8 @@ export const ITEM = {
     info: '使用后获得10财富',
     ref: '副本积分兑换',
     category: 'resource',
+    usableInPackage: true,
+    use: { resource: { wealth: 10 } },
   },
   22: {
     name: '魔石结晶',
@@ -50,6 +62,8 @@ export const ITEM = {
     info: '使用后获得10魔石',
     ref: '副本积分兑换',
     category: 'resource',
+    usableInPackage: true,
+    use: { resource: { magic: 10 } },
   },
 
   // ── 战斗道具 ──────────────────────────
@@ -59,6 +73,17 @@ export const ITEM = {
     info: '战斗中使用，恢复指定兵组20点生命并增加10点护甲',
     ref: '副本积分兑换',
     category: 'battle',
+    usableInBattle: true,
+    battleUse: {
+      targeting: { pool: 'ally', count: 1 },
+      use(user, targets) {
+        const target = targets?.[0];
+        if (!target) return;
+        const healed = user.healHp(target, 20);
+        const armor = user.grantArmor(target, 10);
+        user.log(`${target.displayName}恢复了${healed}点生命，护甲增加${armor}点`);
+      },
+    },
   },
 
   // ── 副本材料（boss 掉落）─────────────────
@@ -166,28 +191,28 @@ export const ITEM = {
   115: {
     name: '黄金地契',
     image: 'assets/item/115.png',
-    info: '解锁特殊区域【羽蛇神庙】',
+    info: '暂无',
     ref: '副本积分兑换',
     category: 'unlock',
   },
   116: {
     name: '神谕启示',
     image: 'assets/item/116.png',
-    info: '解锁特殊区域【羽蛇神庙】',
+    info: '暂无',
     ref: '副本积分兑换',
     category: 'unlock',
   },
   117: {
     name: '羽蛇神祝福',
     image: 'assets/item/117.png',
-    info: '解锁特殊区域【羽蛇神庙】',
+    info: '暂无',
     ref: '副本积分兑换',
     category: 'unlock',
   },
   118: {
     name: '神圣安卡',
     image: 'assets/item/118.png',
-    info: '解锁特殊区域【羽蛇神庙】',
+    info: '暂无',
     ref: '副本积分兑换',
     category: 'unlock',
   },

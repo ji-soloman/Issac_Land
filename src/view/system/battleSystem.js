@@ -2,7 +2,9 @@ import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.j
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { MILITARY_SKILL } from '../../data/military_skill.js';
 import { MILITARY_BUFF } from '../../data/military_buff.js';
+import { ITEM } from '../../data/item.js';
 import { game } from '../../system/function.js';
+import { saveSystem } from '../../system/saveSystem.js';
 
 const DEPTH        = 1600;
 const BG_COLOR     = 0x0d0d1a;
@@ -1429,7 +1431,211 @@ export class BattleSystem {
       fontSize: '14px', color: THEME_COLOR_HEX, fontStyle: 'bold', padding: { top: 4 },
     }).setOrigin(0, 0.5));
 
-    // 暂时留空，后续功能待实装
+    // 功能按钮（【道具】/【返回】）按当前状态动态重建，见 _setFuncMode
+    this._funcBtnContainer = this.scene.add.container(0, 0);
+    this._funcPanel.add(this._funcBtnContainer);
+  }
+
+  // ─────────────────────────────────────────────
+  // 战斗道具（功能栏【道具】按钮）
+  //
+  // 玩家方在"选择技能"时可以点功能栏的【道具】：行动栏换成我方拥有的全部战斗道具
+  // （ITEM[id].usableInBattle），功能栏按钮变成【返回】（取消使用道具，回到技能选择）。
+  // 选中道具 → 按 ITEM[id].battleUse.targeting 选择目标 → 确认后执行 battleUse.use，扣除 1 个道具。
+  // 使用道具不占用兵组的行动：用完回到同一个兵组的技能选择。
+  // 玩家方每轮可使用道具的次数默认为 1（_getItemUseLimit，以后有 buff 等可以在这里叠加）。
+  // ─────────────────────────────────────────────
+
+  /** 每轮可以使用道具的次数（默认 1，以后有特殊效果时在这里叠加） */
+  _getItemUseLimit() {
+    return 1;
+  }
+
+  /** 本轮剩余可使用道具次数 */
+  _getItemUsesLeft() {
+    return Math.max(0, this._getItemUseLimit() - (this._itemUsesThisRound ?? 0));
+  }
+
+  /** 我方拥有的战斗道具 id 列表（ITEM[id].usableInBattle 且背包数量 > 0），按编号排序 */
+  _getBattleItems() {
+    const bag = this.saveData?.item ?? {};
+    return Object.keys(ITEM)
+      .filter(id => ITEM[id]?.usableInBattle && (Number(bag[id]) || 0) > 0)
+      .sort((a, b) => Number(a) - Number(b));
+  }
+
+  /**
+   * 切换功能栏按钮：
+   *   'none' — 不显示按钮（AI 回合、技能目标选择中、行动执行中）
+   *   'item' — 显示【道具】按钮（玩家选择技能时；本轮次数用完或没有道具时置灰）
+   *   'back' — 显示【返回】按钮（道具列表 / 道具目标选择中，点击回到技能选择）
+   */
+  _setFuncMode(mode, troop = null) {
+    this._funcMode = mode;
+    this._funcTroop = troop;
+    const c = this._funcBtnContainer;
+    if (!c) return;
+    c.removeAll(true);
+    if (mode === 'none') return;
+
+    const layout = this._getBottomLayout();
+    const x = layout.func.x, y = layout.y + 6;
+    const isBack = mode === 'back';
+    const usesLeft = this._getItemUsesLeft();
+    const hasItems = this._getBattleItems().length > 0;
+    const enabled = isBack || (usesLeft > 0 && hasItems);
+
+    const BW = 150, BH = 46;
+    const btn = this.scene.add.image(x, y, 'common_btn').setDisplaySize(BW, BH).setAlpha(enabled ? 1 : 0.45);
+    const txt = this.scene.add.text(x, y, isBack ? '返回' : '道具', {
+      fontSize: '18px', color: '#1a1200', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5).setAlpha(enabled ? 1 : 0.6);
+    c.add([btn, txt]);
+
+    if (!isBack) {
+      const hint = !hasItems ? '没有可用的战斗道具' : `本轮剩余可用 ${usesLeft} 次`;
+      c.add(this.scene.add.text(x, y + BH / 2 + 18, hint, {
+        fontSize: '13px', color: usesLeft > 0 && hasItems ? PANEL_TEXT_COLOR : PANEL_MUTED_TEXT_COLOR, padding: { top: 4 },
+      }).setOrigin(0.5));
+    }
+
+    if (!enabled) return;
+    btn.setInteractive({ useHandCursor: true });
+    btn.on('pointerover', () => btn.setAlpha(0.8));
+    btn.on('pointerout', () => btn.setAlpha(1));
+    btn.on('pointerdown', () => btn.setAlpha(0.6));
+    btn.on('pointerup', () => {
+      btn.setAlpha(1);
+      if (isBack) this._cancelItemMode();
+      else this._showItemMenu(this._funcTroop);
+    });
+  }
+
+  /** 【返回】：取消使用道具（含正在选择道具目标），回到当前兵组的技能选择 */
+  _cancelItemMode() {
+    const troop = this._funcTroop;
+    if (this._targetingTroop) this._endTargeting();
+    if (troop) this._showActionMenu(troop);
+  }
+
+  /** 行动栏换成我方拥有的战斗道具列表（图标 + 名称 + 数量），点击选择要使用的道具 */
+  _showItemMenu(troop) {
+    if (!troop) return;
+    this._hideActionMenu();
+
+    const layout = this._getBottomLayout();
+    const { x: panelX, w: panelW } = layout.action;
+    const panelH = layout.h;
+
+    const panel = this.scene.add.container(panelX, layout.y).setDepth(2000);
+    panel.add(this._drawPanel(0, 0, panelW, panelH));
+    panel.add(this.scene.add.text(-panelW / 2 + 16, -panelH / 2 + 18, `◆ 选择要使用的道具（本轮剩余 ${this._getItemUsesLeft()} 次）`, {
+      fontSize: '13px', color: THEME_COLOR_HEX, fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0, 0.5));
+
+    const items = this._getBattleItems();
+    if (items.length === 0) {
+      panel.add(this.scene.add.text(0, 0, '没有可用的战斗道具', {
+        fontSize: '15px', color: PANEL_MUTED_TEXT_COLOR, padding: { top: 4 },
+      }).setOrigin(0.5));
+    }
+
+    const btnW = 118, iconSize = 60, gap = 16;
+    const totalW = items.length * btnW + Math.max(0, items.length - 1) * gap;
+    let bx = -totalW / 2 + btnW / 2;
+    items.forEach(id => {
+      this._addItemBtn(panel, troop, bx, -8, btnW, iconSize, id);
+      bx += btnW + gap;
+    });
+
+    this._actionMenuPanel = panel;
+    this._setFuncMode('back', troop);
+  }
+
+  /** 道具按钮：图标（DOM img，和技能图标一样的做法）+ 名称 + 拥有数量；悬浮显示说明，点击开始使用 */
+  _addItemBtn(panel, troop, cx, iconY, btnW, iconSize, id) {
+    const def = ITEM[id];
+    const count = Number(this.saveData?.item?.[id]) || 0;
+
+    const iconEl = document.createElement('img');
+    iconEl.src = def?.image ?? '';
+    iconEl.style.cssText = `width:${iconSize}px;height:${iconSize}px;object-fit:contain;display:block;pointer-events:none;`;
+    iconEl.onerror = () => { iconEl.style.display = 'none'; };
+    panel.add(this.scene.add.dom(cx, iconY, iconEl).setDepth(2001));
+
+    const nameText = this.scene.add.text(cx, iconY + iconSize / 2 + 14, def?.name ?? `道具${id}`, {
+      fontSize: '12px', color: PANEL_TEXT_COLOR, padding: { top: 4 },
+      align: 'center', wordWrap: { width: btnW - 6, useAdvancedWrap: true },
+    }).setOrigin(0.5, 0);
+    panel.add(nameText);
+    const countY = nameText.y + nameText.height + 8;
+    panel.add(this.scene.add.text(cx, countY, `×${count}`, {
+      fontSize: '12px', color: PANEL_TEXT_COLOR, fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5));
+
+    const hitTop = iconY - iconSize / 2, hitBottom = countY + 10;
+    const hitZone = this.scene.add.rectangle(cx, (hitTop + hitBottom) / 2, btnW, hitBottom - hitTop, 0, 0)
+      .setInteractive({ useHandCursor: true });
+    panel.add(hitZone);
+    hitZone.on('pointerover', (ptr) => this._showActionTip(def?.name ?? `道具${id}`, def?.info ?? '', ptr));
+    hitZone.on('pointermove', (ptr) => this._moveActionTip(ptr));
+    hitZone.on('pointerout', () => this._hideActionTip());
+    hitZone.on('pointerdown', () => this._beginItemUse(troop, id));
+  }
+
+  /** 选中某个道具：按 battleUse.targeting 进入目标选择（复用技能的目标选择流程），auto 的直接使用 */
+  _beginItemUse(troop, id) {
+    const def = ITEM[id];
+    if (!def?.battleUse || this._getItemUsesLeft() <= 0) return;
+    const targeting = def.battleUse.targeting ?? {};
+    const actionKey = `item:${id}`;
+
+    if (targeting.auto) {
+      this._hideActionMenu();
+      this._executeItem(troop, id, []);
+      return;
+    }
+
+    const pool = targeting.pool === 'enemy' ? this._getAliveEnemies(troop) : this._getAliveAllies(troop);
+    const candidates = typeof targeting.filter === 'function' ? pool.filter(c => targeting.filter(troop, c)) : pool;
+    const rawCount = typeof targeting.count === 'function' ? targeting.count(troop) : (targeting.count ?? 1);
+    const { min, max } = this._normalizeCount(rawCount);
+    if (candidates.length === 0) return; // 没有可选目标，留在道具列表
+
+    this._startTargetSelection(troop, actionKey, candidates,
+      Math.min(min, candidates.length), Math.min(max, candidates.length), true);
+    this._setFuncMode('back', troop);
+  }
+
+  /** 执行道具：扣除 1 个、计入本轮使用次数、执行 battleUse.use；不占用兵组行动，结束后回到技能选择 */
+  _executeItem(troop, id, targets) {
+    const def = ITEM[id];
+    const bag = this.saveData?.item;
+    if (!def?.battleUse || !bag || !((Number(bag[id]) || 0) > 0) || this._getItemUsesLeft() <= 0) {
+      this._showActionMenu(troop);
+      return;
+    }
+
+    bag[id] = (Number(bag[id]) || 0) - 1;
+    if (bag[id] <= 0) delete bag[id];
+    this._itemUsesThisRound = (this._itemUsesThisRound ?? 0) + 1;
+    this._setFuncMode('none');
+
+    const names = (targets ?? []).map(t => t.displayName).join('、');
+    this._logBattle(`${troop.displayName}使用了道具【${def.name}】${names ? `，目标：${names}` : ''}`);
+    try {
+      def.battleUse.use(troop, targets ?? []);
+    } catch (e) {
+      console.error(`战斗道具 [${id}] 执行出错:`, e);
+    }
+    saveSystem.save?.();
+
+    // 等道具效果的动画 / 结算播完，再回到同一个兵组的技能选择（道具不占用行动）
+    this.scene.time.delayedCall(450, () => this._waitForPendingEffects(() => {
+      if (this._checkBattleEnd()) return;
+      if (!isOnBattlefield(troop)) { this._advanceTurn(); return; }
+      this._showActionMenu(troop);
+    }));
   }
 
   /**
@@ -1449,6 +1655,9 @@ export class BattleSystem {
     }
     for (const skill of Object.values(MILITARY_SKILL)) {
       if (skill?.name) terms.add(skill.name);
+    }
+    for (const item of Object.values(ITEM)) {
+      if (item?.usableInBattle && item?.name) terms.add(item.name);
     }
     this._logHighlightTerms = [...terms].sort((a, b) => b.length - a.length);
     return this._logHighlightTerms;
@@ -1731,6 +1940,7 @@ export class BattleSystem {
    */
   _startRound(roundNumber) {
     this.round = roundNumber;
+    this._itemUsesThisRound = 0; // 每轮重置战斗道具使用次数
 
     // 回合开始前先检查战斗是否已经结束（某一方全军覆没），避免继续无意义地推进
     if (this._checkBattleEnd()) return;
@@ -1961,6 +2171,7 @@ export class BattleSystem {
       }
     }
 
+    this._setFuncMode('none');
     if (turnCtx.skipped) {
       this._turnAllowedSkills = null;
       this._logBattle(turnCtx.skipText || `${troop.displayName}无法行动`);
@@ -2173,6 +2384,7 @@ export class BattleSystem {
     });
 
     this._actionMenuPanel = panel;
+    this._setFuncMode('item', troop); // 选择技能时，功能栏显示【道具】按钮
   }
 
   /**
@@ -2427,6 +2639,11 @@ export class BattleSystem {
       return;
     }
 
+    this._startTargetSelection(troop, actionKey, candidates, min, max, isSkill);
+  }
+
+  /** 进入目标选择：记录上下文、高亮候选目标、显示确认面板（技能和战斗道具共用） */
+  _startTargetSelection(troop, actionKey, candidates, min, max, isSkill) {
     // 记录本次目标选择的上下文
     this._selectedTargets = [];
     this._targetingCandidates = candidates;
@@ -2493,18 +2710,104 @@ export class BattleSystem {
     }).setOrigin(0.5);
     panel.add(hintText);
 
+    // 确认在左、返回/取消在右：
+    //   技能 —— 【返回】回到技能选择；道具 —— 【取消】回到道具选择列表
+    const actionKey = this._targetingActionKey;
+    const isItem = typeof actionKey === 'string' && actionKey.startsWith('item:');
     const btnW = 140, btnH = 40;
-    const confirmBg = this.scene.add.image(0, 26, 'common_btn').setDisplaySize(btnW, btnH).setAlpha(0.5);
-    const confirmTxt = this.scene.add.text(0, 26, '确认', {
+    const confirmBg = this.scene.add.image(-80, 26, 'common_btn').setDisplaySize(btnW, btnH).setAlpha(0.5);
+    const confirmTxt = this.scene.add.text(-80, 26, '确认', {
       fontSize: '15px', color: '#1a1200', fontStyle: 'bold', padding: { top: 4 },
     }).setOrigin(0.5);
     panel.add([confirmBg, confirmTxt]);
+
+    const cancelBg = this.scene.add.image(80, 26, 'common_btn').setDisplaySize(btnW, btnH)
+      .setInteractive({ useHandCursor: true });
+    const cancelTxt = this.scene.add.text(80, 26, isItem ? '取消' : '返回', {
+      fontSize: '15px', color: '#1a1200', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5);
+    cancelBg.on('pointerover', () => cancelBg.setAlpha(0.8));
+    cancelBg.on('pointerout', () => cancelBg.setAlpha(1));
+    cancelBg.on('pointerdown', () => cancelBg.setAlpha(0.6));
+    cancelBg.on('pointerup', () => {
+      cancelBg.setAlpha(1);
+      const troop = this._targetingTroop;
+      this._endTargeting();
+      if (isItem) this._showItemMenu(troop); // 回到选择道具的界面
+      else this._showActionMenu(troop);      // 回到选择技能的界面
+    });
+    panel.add([cancelBg, cancelTxt]);
+
+    // 面板上方显示技能 / 道具描述（过长时分页，不影响下方的选择提示和按钮位置）
+    let descName = '', descText = '';
+    if (isItem) {
+      const def = ITEM[actionKey.slice(5)];
+      descName = def?.name ?? ''; descText = def?.info ?? '';
+    } else if (actionKey && actionKey !== 'normal_attack') {
+      const def = MILITARY_SKILL[actionKey];
+      descName = def?.name ?? actionKey; descText = def?.des ?? '';
+    }
+    if (descText) this._addPagedDescription(panel, panelW, panelH, descName, descText);
 
     panel._hintText  = hintText;
     panel._confirmBg = confirmBg;
 
     this._actionMenuPanel = panel;
     this._refreshTargetingConfirmPanel();
+    this._setFuncMode('none');
+  }
+
+  /**
+   * 在目标选择面板上方显示一段分页描述：固定占用面板顶部 DESC_LINES 行的高度
+   * （在"请选择 N 个目标"提示之上），超出时右侧出现「‹ 1/2 ›」翻页，不会挤动下方的提示和按钮。
+   */
+  _addPagedDescription(panel, panelW, panelH, name, text) {
+    const DESC_LINES = 2;
+    const pad = 16, pagerW = 84;
+    const left = -panelW / 2 + pad;
+    const top = -panelH / 2 + 12;
+    const textW = panelW - pad * 2 - pagerW;
+    const style = {
+      fontSize: '13px', color: PANEL_TEXT_COLOR, padding: { top: 4 }, lineSpacing: 4,
+      wordWrap: { width: textW, useAdvancedWrap: true },
+    };
+
+    // 先按宽度自动换行，再每 DESC_LINES 行切成一页
+    const full = `【${name}】${text}`;
+    const measure = this.scene.add.text(0, 0, '', style).setVisible(false);
+    const lines = measure.getWrappedText(full);
+    measure.destroy();
+    const pages = [];
+    for (let i = 0; i < lines.length; i += DESC_LINES) pages.push(lines.slice(i, i + DESC_LINES).join('\n'));
+    if (pages.length === 0) return;
+
+    const descText = this.scene.add.text(left, top, pages[0], { ...style, wordWrap: null }).setOrigin(0, 0);
+    panel.add(descText);
+    if (pages.length <= 1) return;
+
+    let page = 0;
+    const pagerX = panelW / 2 - pad - pagerW / 2;
+    const pagerY = top + 12;
+    const pageText = this.scene.add.text(pagerX, pagerY, '', {
+      fontSize: '12px', color: PANEL_TEXT_COLOR, padding: { top: 4 },
+    }).setOrigin(0.5);
+    const mkArrow = (dx, label, delta) => {
+      const t = this.scene.add.text(pagerX + dx, pagerY, label, {
+        fontSize: '18px', color: THEME_COLOR_HEX, fontStyle: 'bold', padding: { top: 4, left: 6, right: 6 },
+      }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+      t.on('pointerdown', () => { page = Phaser.Math.Clamp(page + delta, 0, pages.length - 1); refresh(); });
+      return t;
+    };
+    const prev = mkArrow(-34, '‹', -1);
+    const next = mkArrow(34, '›', 1);
+    const refresh = () => {
+      descText.setText(pages[page]);
+      pageText.setText(`${page + 1}/${pages.length}`);
+      prev.setAlpha(page > 0 ? 1 : 0.3);
+      next.setAlpha(page < pages.length - 1 ? 1 : 0.3);
+    };
+    panel.add([pageText, prev, next]);
+    refresh();
   }
 
   _refreshTargetingConfirmPanel() {
@@ -2540,6 +2843,11 @@ export class BattleSystem {
       isSkill: this._targetingIsSkill,
     };
     this._endTargeting();
+    if (typeof actionKey === 'string' && actionKey.startsWith('item:')) {
+      this._executeItem(troop, actionKey.slice(5), chosen);
+      return;
+    }
+    this._setFuncMode('none');
     this._executeAction(troop, actionKey, isSkill ? chosen : chosen[0]);
   }
 

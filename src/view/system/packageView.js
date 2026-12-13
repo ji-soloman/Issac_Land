@@ -1,10 +1,24 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
 import { ITEM } from '../../data/item.js';
 import { game } from '../../system/function.js';
+import { get } from '../../system/i18n.js';
+import { saveSystem } from '../../system/saveSystem.js';
 
 const DEPTH = 1000;          // 和其它系统面板（InfoSystem 等）同一层级
 const TIP_DEPTH = 1100;      // 物品浮窗，盖在面板之上
+const MODAL_DEPTH = 1200;    // 使用道具弹窗，盖在面板和浮窗之上
 const THEME_COLOR = 0xb8963e;
+
+// 使用道具弹窗的米色卷轴风配色（和副本商店 dungeonShopView.js 保持一致；仓库面板本身仍是黑金配色）
+const PANEL_BG      = 0xe9dcb8;   // 弹窗底板
+const PANEL_STROKE  = 0x8a6a2a;   // 弹窗描边 / 图标框描边
+const CARD_STROKE   = 0xc9b07a;   // 拉条轨道描边
+const ICON_BG       = 0x2a2418;   // 图标方框底色（深色，保证图标清晰）
+const TEXT_MAIN     = '#3b2a10';  // 主要文字（深棕）
+const TEXT_SUB      = '#8a6a2a';  // 次要文字
+const BTN_BLUE      = 0x2b4878;   // 主按钮（深蓝）
+const BTN_BLUE_EDGE = 0x1a2d50;
+const BTN_OFF       = 0xa8a090;   // 次按钮（灰）
 
 /**
  * PackageSystem — 仓库（点击底部栏「仓库」打开）
@@ -13,6 +27,10 @@ const THEME_COLOR = 0xb8963e;
  *   - GM 模式（saveData.gm === true）：显示 ITEM 里的全部物品，没有拥有的数量显示 0；
  *   - 普通玩家：只显示 saveData.item 里数量 > 0 的物品。
  * 物品定义见 data/item.js，背包存档格式：saveData.item = { [物品编号]: 数量 }。
+ *
+ * 可在仓库使用的道具（ITEM[id].usableInPackage === true，且拥有数量 > 0）：鼠标放在道具图标所在的方框里
+ * （不含下方名称文字）显示 pointer 手型，点击弹出使用窗口——拉条选择使用数量
+ * （最左 1 个，拖到最右 = 全部），确认后扣除道具并按 ITEM[id].use 获得对应资源。
  *
  * 和 InfoSystem 保持同样的接口：构造即打开，close() 播放收起动画后关闭，destroy() 清理显示对象。
  */
@@ -62,7 +80,8 @@ export class PackageSystem {
     this.scene.load.start();
   }
 
-  create(entries) {
+  create(entries, opts = {}) {
+    const { animate = true, scrollY = 0 } = opts;
     const { width, height } = this.scene.scale;
     const centerX = width / 2;
     const centerY = height / 2;
@@ -123,7 +142,7 @@ export class PackageSystem {
       const col = i % cols, row = Math.floor(i / cols);
       const cx = gridLeft + col * cellW + cellW / 2;
       const top = areaTop + row * cellH + 6;
-      this._createCell(e, cx, top, boxSize, cellW, isGm);
+      this._createCell(e, cx, top, boxSize, cellW, cellH, isGm);
     });
 
     const rows = Math.ceil(entries.length / cols);
@@ -143,6 +162,10 @@ export class PackageSystem {
     );
     this.contentContainer.setMask(maskShape.createGeometryMask());
     this._maskShape = maskShape;
+    // 可视区域（世界坐标）：被遮罩藏起来的格子依然能收到点击，点击时要判断指针是否在这里面
+    this._viewRect = {
+      x: centerX + areaLeft - 4, y: panelCenterY + areaTop - 2, w: areaW + 8, h: areaH + 4,
+    };
 
     if (this.maxScrollY > 0) {
       this._scrollbar = {
@@ -178,7 +201,18 @@ export class PackageSystem {
     closeBg.on('pointerdown', () => this.close());
     this.container.add(closeBtn);
 
+    // 恢复滚动位置（使用道具后刷新时）
+    if (scrollY > 0 && this.maxScrollY > 0) {
+      this.scrollY = Math.min(scrollY, this.maxScrollY);
+      this.contentContainer.y = -this.scrollY;
+      this._drawScrollbar();
+    }
+
     // ====== 弹出动画 ======
+    if (!animate) {
+      this.container.setScale(1);
+      return;
+    }
     this.scene.tweens.add({
       targets: this.container,
       scale: 1,
@@ -187,8 +221,30 @@ export class PackageSystem {
     });
   }
 
+  /** 重建面板（使用道具后数量变化 / 道具用完消失），不播放弹出动画，保留滚动位置 */
+  _rebuild() {
+    const scrollY = this.scrollY ?? 0;
+    this._hideItemTip();
+    if (this._wheelHandler) {
+      this.scene.input.off('wheel', this._wheelHandler);
+      this._wheelHandler = null;
+    }
+    this._maskShape?.destroy();
+    this._maskShape = null;
+    this.container?.destroy();
+    this.container = null;
+    this._scrollGfx = null;
+    this._scrollbar = null;
+    this.create(this._getEntries(), { animate: false, scrollY });
+  }
+
+  _inView(ptr) {
+    const v = this._viewRect;
+    return !!v && ptr.x >= v.x && ptr.x <= v.x + v.w && ptr.y >= v.y && ptr.y <= v.y + v.h;
+  }
+
   /** 单个物品格：底框 + 图标 + 右下角数量 + 下方名称 + 悬浮浮窗 */
-  _createCell(entry, cx, top, boxSize, cellW, isGm) {
+  _createCell(entry, cx, top, boxSize, cellW, cellH, isGm) {
     const { id, def, count } = entry;
     const c = this.contentContainer;
     const owned = count > 0;
@@ -220,13 +276,171 @@ export class PackageSystem {
       wordWrap: { width: cellW - 8 },
     }).setOrigin(0.5, 0));
 
-    // 透明命中区域：悬浮显示名称 / info / ref
+    // 透明命中区域：只覆盖道具图标所在的方框（不含下方名称文字），悬浮显示名称 / info / ref；
+    // 可在仓库使用的道具（拥有时）在方框里显示 pointer 手型，点击弹出使用窗口
+    const usable = owned && def?.usableInPackage === true;
     const hit = this.scene.add.rectangle(cx, boxCy, boxSize, boxSize, 0, 0)
-      .setInteractive({ useHandCursor: false });
-    hit.on('pointerover', (ptr) => this._showItemTip(def, id, ptr));
+      .setInteractive({ useHandCursor: usable });
+    hit.on('pointerover', (ptr) => { if (this._inView(ptr)) this._showItemTip(def, id, ptr); });
     hit.on('pointermove', (ptr) => this._moveItemTip(ptr));
     hit.on('pointerout', () => this._hideItemTip());
+    if (usable) {
+      hit.on('pointerup', (ptr) => {
+        if (!this._inView(ptr)) return; // 被滚出可视区（遮罩藏起来）的格子不响应
+        this._showUseModal(id);
+      });
+    }
     c.add(hit);
+  }
+
+  // ── 使用道具 ──────────────────────────────────
+
+  /** 使用一个道具获得的资源文字，例如「财富×10」 */
+  _useEffectText(def, n) {
+    const res = def?.use?.resource ?? {};
+    const parts = Object.entries(res).map(([k, v]) => `${get.translation(k)}×${v * n}`);
+    return parts.length > 0 ? parts.join('、') : '无';
+  }
+
+  /**
+   * 使用道具弹窗：图标 + 名称、拉条选择数量（最左 1 个，最右 = 拥有的全部）、获得资源预览、确认 / 取消。
+   */
+  _showUseModal(id) {
+    this._closeUseModal();
+    this._hideItemTip();
+    const def = ITEM[id];
+    const owned = Math.max(0, Number(this.saveData?.item?.[id]) || 0);
+    if (!def || owned <= 0) return;
+
+    const { width, height } = this.scene.scale;
+    const W = 420, H = 300;
+    const overlay = this.scene.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.3)
+      .setDepth(MODAL_DEPTH).setInteractive();
+    const modal = this.scene.add.container(width / 2, height / 2).setDepth(MODAL_DEPTH + 1);
+    modal.add(this.scene.add.rectangle(0, 0, W, H, PANEL_BG, 1).setStrokeStyle(3, PANEL_STROKE, 1));
+
+    modal.add(this.scene.add.text(0, -H / 2 + 26, '使用道具', {
+      fontSize: '20px', color: TEXT_SUB, fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5));
+
+    // 图标 + 名称 + 拥有数量
+    const iconSize = 56, iconX = -W / 2 + 40 + iconSize / 2, iconY = -H / 2 + 88;
+    modal.add(this.scene.add.rectangle(iconX, iconY, iconSize, iconSize, ICON_BG, 0.95)
+      .setStrokeStyle(2, PANEL_STROKE, 1));
+    const key = this._itemKey(id);
+    if (this.scene.textures.exists(key)) {
+      const img = game.addFittedImage(this.scene, iconX, iconY, key, iconSize - 8, iconSize - 8);
+      if (img) modal.add(img);
+    }
+    modal.add(this.scene.add.text(iconX + iconSize / 2 + 16, iconY - 12, def.name, {
+      fontSize: '18px', color: TEXT_MAIN, fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0, 0.5));
+    modal.add(this.scene.add.text(iconX + iconSize / 2 + 16, iconY + 14, `拥有 ${owned} 个`, {
+      fontSize: '14px', color: TEXT_SUB, padding: { top: 4 },
+    }).setOrigin(0, 0.5));
+
+    // 使用数量 + 获得预览（随拉条刷新）
+    const countText = this.scene.add.text(0, -2, '', {
+      fontSize: '17px', color: TEXT_MAIN, fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5);
+    const gainText = this.scene.add.text(0, 24, '', {
+      fontSize: '14px', color: '#2b4878', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5);
+    modal.add([countText, gainText]);
+
+    // 拉条：最左 = 1 个，最右 = 全部（owned 个）
+    const trackW = 300, trackY = 62, trackX0 = -trackW / 2;
+    const track = this.scene.add.rectangle(0, trackY, trackW, 8, 0xd6c79e, 1).setStrokeStyle(1, CARD_STROKE, 1);
+    const fill = this.scene.add.rectangle(trackX0, trackY, 0, 8, BTN_BLUE, 1).setOrigin(0, 0.5);
+    const thumb = this.scene.add.circle(trackX0, trackY, 11, 0xf6eedb, 1).setStrokeStyle(3, BTN_BLUE, 1);
+    modal.add(this.scene.add.text(trackX0, trackY + 20, '1', {
+      fontSize: '12px', color: TEXT_SUB, padding: { top: 2 },
+    }).setOrigin(0.5, 0));
+    modal.add(this.scene.add.text(trackX0 + trackW, trackY + 20, `${owned}`, {
+      fontSize: '12px', color: TEXT_SUB, padding: { top: 2 },
+    }).setOrigin(0.5, 0));
+    modal.add([track, fill, thumb]);
+
+    let amount = 1;
+    const setAmount = (n) => {
+      amount = Phaser.Math.Clamp(Math.round(n), 1, owned);
+      const ratio = owned > 1 ? (amount - 1) / (owned - 1) : 0;
+      thumb.x = trackX0 + trackW * ratio;
+      fill.width = trackW * ratio;
+      countText.setText(`使用数量：${amount}`);
+      gainText.setText(`将获得：${this._useEffectText(def, amount)}`);
+    };
+    // 把指针的世界 x 换算成数量
+    const amountAtPointer = (ptr) => {
+      const localX = ptr.x - modal.x - trackX0;
+      const ratio = Phaser.Math.Clamp(localX / trackW, 0, 1);
+      return 1 + ratio * (owned - 1);
+    };
+    setAmount(1);
+
+    if (owned > 1) {
+      thumb.setInteractive({ useHandCursor: true, draggable: true });
+      this.scene.input.setDraggable(thumb);
+      thumb.on('drag', (ptr) => setAmount(amountAtPointer(ptr)));
+      // 点击拉条轨道也可以直接跳到对应数量
+      const trackHit = this.scene.add.rectangle(0, trackY, trackW + 22, 26, 0, 0)
+        .setInteractive({ useHandCursor: true });
+      trackHit.on('pointerdown', (ptr) => setAmount(amountAtPointer(ptr)));
+      modal.addAt(trackHit, modal.list.indexOf(track));
+    }
+
+    // 确认 / 取消
+    // 按钮和副本商店一致：主按钮深蓝底白字，次按钮灰底
+    const addBtn = (x, primary, label, onClick) => {
+      const by = H / 2 - 34, BW = 120, BH = 38;
+      const btn = this.scene.add.rectangle(x, by, BW, BH, primary ? BTN_BLUE : BTN_OFF, 1)
+        .setStrokeStyle(2, primary ? BTN_BLUE_EDGE : 0x8a826e, 1);
+      btn.setInteractive({ useHandCursor: true });
+      btn.on('pointerover', () => btn.setAlpha(0.8));
+      btn.on('pointerout', () => btn.setAlpha(1));
+      btn.on('pointerdown', () => btn.setAlpha(0.6));
+      btn.on('pointerup', () => { btn.setAlpha(1); onClick(); });
+      modal.add([btn, this.scene.add.text(x, by, label, {
+        fontSize: '16px', color: '#ffffff', fontStyle: 'bold', padding: { top: 4 },
+      }).setOrigin(0.5)]);
+    };
+    addBtn(-70, true, '确认', () => {
+      const n = amount;
+      this._closeUseModal();
+      this._useItem(id, n);
+    });
+    addBtn(70, false, '取消', () => this._closeUseModal());
+
+    this._useModal = { overlay, modal };
+  }
+
+  _closeUseModal() {
+    if (!this._useModal) return;
+    this._useModal.modal.destroy(true);
+    this._useModal.overlay.destroy();
+    this._useModal = null;
+  }
+
+  /** 使用 n 个道具：扣除数量、按 ITEM[id].use 获得资源、存档、刷新顶栏和仓库 */
+  _useItem(id, n) {
+    const def = ITEM[id];
+    const bag = this.saveData.item ?? (this.saveData.item = {});
+    const owned = Math.max(0, Number(bag[id]) || 0);
+    n = Math.min(Math.max(1, Math.floor(n)), owned);
+    if (!def?.usableInPackage || n <= 0) return;
+
+    bag[id] = owned - n;
+    if (bag[id] <= 0) delete bag[id];
+
+    const res = this.saveData.resource ?? (this.saveData.resource = {});
+    for (const [k, v] of Object.entries(def.use?.resource ?? {})) {
+      res[k] = (res[k] ?? 0) + v * n;
+    }
+
+    saveSystem.save();
+    this.scene.topInfoBar?.refresh?.();
+    game.showTips?.(this.scene, `使用了${def.name}×${n}，获得${this._useEffectText(def, n)}`);
+    this._rebuild();
   }
 
   _drawScrollbar() {
@@ -285,6 +499,7 @@ export class PackageSystem {
   }
 
   close() {
+    this._closeUseModal();
     this._hideItemTip();
     if (this.container) {
       this.scene.tweens.add({
@@ -301,6 +516,7 @@ export class PackageSystem {
 
   destroy() {
     this._destroyed = true;
+    this._closeUseModal();
     this._hideItemTip();
     if (this._wheelHandler) {
       this.scene.input.off('wheel', this._wheelHandler);
