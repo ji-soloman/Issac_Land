@@ -4,10 +4,11 @@ import { ITEM } from '../../data/item.js';
 import {
   DungeonSelector, getDungeonLockReason, getDungeonChallengeBlockReason, getDungeonTurnLimit, getDungeonChallengedThisTurn,
 } from './dungeonSelector.js';
+import { DungeonShopView } from './dungeonShopView.js';
 import { game } from '../../system/function.js';
 
 const DEPTH = 1800;
-const BG_COLOR    = 0x0d0d1a;
+const BG_COLOR = 0x0d0d1a;
 const THEME_COLOR = 0xb8963e;
 
 // UI 素材纹理 key
@@ -34,6 +35,7 @@ const BG_PATH = 'assets/background/dungeon.png';
  *   左栏：当前选中关卡的大图（固定宽3:高4）+ 关卡名
  *   中栏：关卡列表（外框内固定显示5个，超出时右侧滚动条/滚轮滚动；点击切换选中的关卡）
  *   右栏：关卡详情（名称/等级/简介/敌方阵容/通关奖励）+ "开始挑战"按钮
+ * 右上角（关闭按钮左侧）是「副本商店」入口，进入 DungeonShopView，关闭商店后回到本界面并保持选中的关卡。
  *
  * 暂时没有素材/功能的部分一律不做：队伍配置（点"开始挑战"后直接进入选兵出战面板
  * DungeonSelector，不再单独配置队伍）、掉落物。
@@ -155,7 +157,8 @@ export class DungeonListView {
     }
 
     this._buildHeader();
-    this._buildCloseButton(width);
+    const closeW = this._buildCloseButton(width);
+    this._buildShopButton(width - closeW - 24);
 
     // 会随选中关卡变化而重建的部分（左栏大图、列表高亮、右栏详情）放进这个子容器
     this.dynContainer = this.scene.add.container(0, 0);
@@ -181,7 +184,10 @@ export class DungeonListView {
     }));
   }
 
-  /** 关闭按钮：和学派界面共用 assets/ui_academy/close.png，素材缺失时退回文字按钮"退出" */
+  /**
+   * 关闭按钮：和学派界面共用 assets/ui_academy/close.png，素材缺失时退回文字按钮"退出"。
+   * 返回按钮占用的宽度，供右上角「副本商店」按钮排在它左侧。
+   */
   _buildCloseButton(width) {
     if (this.scene.textures.exists(CLOSE_KEY)) {
       const closeBtn = this.scene.add.image(width, 0, CLOSE_KEY).setOrigin(1, 0);
@@ -191,13 +197,44 @@ export class DungeonListView {
       closeBtn.on('pointerout', () => closeBtn.setAlpha(1));
       closeBtn.on('pointerdown', () => this.destroy());
       this.root.add(closeBtn);
-      return;
+      return closeBtn.displayWidth;
     }
     const closeBtn = this.scene.add.text(width - 50, 40, '退出', {
       fontSize: '20px', backgroundColor: '#cc0000', color: '#ffffff', padding: { x: 10, y: 5, top: 4 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     closeBtn.on('pointerdown', () => this.destroy());
     this.root.add(closeBtn);
+    return 100;
+  }
+
+  /** 右上角「副本商店」按钮（右边缘对齐到 right），点击进入副本商店 */
+  _buildShopButton(right) {
+    const BW = 140, BH = 40, cx = right - BW / 2, cy = 34;
+    let btn;
+    if (this.scene.textures.exists('common_btn')) {
+      btn = this.scene.add.image(cx, cy, 'common_btn').setDisplaySize(BW, BH);
+    } else {
+      btn = this.scene.add.rectangle(cx, cy, BW, BH, THEME_COLOR, 1).setStrokeStyle(2, 0x6a4a10, 1);
+    }
+    btn.setInteractive({ useHandCursor: true });
+    const txt = this.scene.add.text(cx, cy, '副本商店', {
+      fontSize: '18px', color: '#1a1200', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5);
+    btn.on('pointerover', () => btn.setAlpha(0.8));
+    btn.on('pointerout', () => btn.setAlpha(1));
+    btn.on('pointerdown', () => btn.setAlpha(0.6));
+    btn.on('pointerup', () => { btn.setAlpha(1); this._openShop(); });
+    this.root.add([btn, txt]);
+  }
+
+  /** 打开副本商店：先关闭本界面，商店关闭后重新打开并保持当前选中的关卡 */
+  _openShop() {
+    const { scene, saveData } = this;
+    const selectedId = this.selectedId;
+    this.destroy();
+    new DungeonShopView(scene, saveData, {
+      onClose: () => new DungeonListView(scene, saveData, selectedId),
+    });
   }
 
   /** 整体重绘：切换选中关卡时调用（销毁动态子容器的全部内容后按 this.selectedId 重建） */
@@ -332,7 +369,7 @@ export class DungeonListView {
 
       if (!selected) {
         bg.on('pointerover', (p) => { if (inView(p)) bg.setStrokeStyle(2, 0xffd700, 1); });
-        bg.on('pointerout',  () => bg.setStrokeStyle(2, 0x555544, 0.8));
+        bg.on('pointerout', () => bg.setStrokeStyle(2, 0x555544, 0.8));
       }
       bg.on('pointerdown', (p) => {
         if (!inView(p)) return; // 行被滚出可视区（遮罩藏起来了）时忽略点击
@@ -355,7 +392,7 @@ export class DungeonListView {
       this.listThumb = this.scene.add.rectangle(trackX, viewY, barW, thumbH, 0xb8963e, 1).setOrigin(0, 0)
         .setInteractive({ useHandCursor: true, draggable: true });
       this.listThumb.on('pointerover', () => this.listThumb.setFillStyle(0xffd700, 1));
-      this.listThumb.on('pointerout',  () => this.listThumb.setFillStyle(0xb8963e, 1));
+      this.listThumb.on('pointerout', () => this.listThumb.setFillStyle(0xb8963e, 1));
       // 拖动：滑块在轨道内的位置比例 → 列表滚动位置
       this.listThumb.on('drag', (pointer, dragX, dragY) => {
         const range = viewH - thumbH;
@@ -484,7 +521,7 @@ export class DungeonListView {
         const thumb = this.scene.add.rectangle(trackX, cy, barW, thumbH, 0x8a6a2a, 1).setOrigin(0, 0)
           .setInteractive({ useHandCursor: true, draggable: true });
         thumb.on('pointerover', () => thumb.setFillStyle(0xb8963e, 1));
-        thumb.on('pointerout',  () => thumb.setFillStyle(0x8a6a2a, 1));
+        thumb.on('pointerout', () => thumb.setFillStyle(0x8a6a2a, 1));
         c.add(thumb);
         if (this.scene.input.setDraggable) this.scene.input.setDraggable(thumb);
 
@@ -577,7 +614,7 @@ export class DungeonListView {
           .setInteractive({ useHandCursor: false });
         hit.on('pointerover', (ptr) => this._showItemTip(def, itemId, ptr));
         hit.on('pointermove', (ptr) => this._moveItemTip(ptr));
-        hit.on('pointerout',  () => this._hideItemTip());
+        hit.on('pointerout', () => this._hideItemTip());
         c.add(hit);
       });
     }
@@ -631,9 +668,9 @@ export class DungeonListView {
     }).setOrigin(0.5);
 
     hit.on('pointerover', () => hit.setAlpha(0.8));
-    hit.on('pointerout',  () => hit.setAlpha(1));
+    hit.on('pointerout', () => hit.setAlpha(1));
     hit.on('pointerdown', () => hit.setAlpha(0.6));
-    hit.on('pointerup',   () => { hit.setAlpha(1); this._enterLevel(this.selectedId); });
+    hit.on('pointerup', () => { hit.setAlpha(1); this._enterLevel(this.selectedId); });
     c.add([hit, txt]);
   }
 
@@ -661,7 +698,7 @@ export class DungeonListView {
 
     addLine(def?.name ?? `物品${itemId}`, { fontSize: '16px', color: '#ffcc44', fontStyle: 'bold' }, 6);
     if (def?.info) addLine(def.info, { fontSize: '13px', color: '#dddddd' }, 6);
-    if (def?.ref)  addLine(def.ref,  { fontSize: '13px', color: '#9ec7ff' }, 6);
+    if (def?.ref) addLine(def.ref, { fontSize: '13px', color: '#9ec7ff' }, 6);
 
     const H = ty - 6 + pad;
     bg.setSize(W, H);

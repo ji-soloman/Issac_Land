@@ -11,9 +11,9 @@ export const DUNGEON = {
         equipments: {},
         basic_stats: {
           physical_attack: 4,
-          spell_attack: 12,
-          hp: 60,
-          armor: 25,
+          spell_attack: 8,
+          hp: 50,
+          armor: 15,
           mana: 100,
           military_order: 3,
         },
@@ -23,7 +23,6 @@ export const DUNGEON = {
           magic_ice_lv2_1: true,
         },
         init_buff:{
-          16:true,
           15:true,
         }
       },
@@ -34,9 +33,9 @@ export const DUNGEON = {
         equipments: {},
         basic_stats: {
           physical_attack: 0,
-          spell_attack: 6,
-          hp: 30,
-          armor: 12,
+          spell_attack: 4,
+          hp: 25,
+          armor: 10,
           mana: 10,
           military_order: 5,
         },
@@ -62,10 +61,118 @@ export const DUNGEON = {
   2:{
     name:'失落的祭坛',
     intro:'击退侍女后，你们沿着石阶进入了金庙前厅。大厅中央矗立着一座古老祭坛，四周的墙壁上刻满了羽蛇神的浮雕，地面散落着早已干涸的祭祀痕迹。令人不安的是，祭坛上的火焰竟然仍在燃烧。一名身披祭司长袍的身影缓缓转过身来，手中的权杖发出幽暗的光芒。看来，这场持续了千年的祭祀，从未真正结束。',
+    units:{
+      1: {
+        name: '玛雅侍女',
+        type: "ranged",
+        image: "assets/dungeon/boss/1.png",
+        equipments: {},
+        basic_stats: {
+          physical_attack: 4,
+          spell_attack: 8,
+          hp: 50,
+          armor: 15,
+          mana: 100,
+          military_order: 3,
+        },
+        special_ability: {
+          magic_fire_lv1_1: true,
+          magic_fire_lv3_1: true,
+          magic_ice_lv2_1: true,
+        },
+        init_buff:{
+          15:true,
+        }
+      },
+      2: {
+        name: '玛雅祭祀',
+        type: "ranged",
+        image: "assets/dungeon/boss/5.png",
+        equipments: {},
+        basic_stats: {
+          physical_attack: 6,
+          spell_attack: 12,
+          hp: 75,
+          armor: 15,
+          mana: 100,
+          military_order: 3,
+        },
+        special_ability: {
+          magic_fire_lv1_1: true,
+          magic_fire_lv3_1: true,
+          magic_ice_lv2_1: true,
+        },
+        init_buff:{
+          16:true,
+          15:true,
+        }
+      },
+    },
+    team:['1','1','2'],
+    position:'defend',
+    reward: {
+      11: 4,
+      101: 2,
+    },
   },
   3:{
     name:'沉眠的石灵',
     intro:'穿过祭坛大厅，你们来到了一条宽阔的石像回廊。两侧排列着形态各异的古代雕像，每一尊都刻画着不同的玛雅神祇与守护者。起初，你们以为这些只是普通的石雕，直到脚下的地面突然震动。一尊高大的石像缓缓抬起头，沉重的石拳从墙壁中挣脱。沉睡千年的守卫，终于被闯入者唤醒。',
+    units:{
+      1: {
+        name: '玛雅祭祀',
+        type: "ranged",
+        image: "assets/dungeon/boss/5.png",
+        equipments: {},
+        basic_stats: {
+          physical_attack: 8,
+          spell_attack: 12,
+          hp: 75,
+          armor: 15,
+          mana: 100,
+          military_order: 3,
+        },
+        special_ability: {
+          magic_fire_lv1_1: true,
+          magic_fire_lv3_1: true,
+          magic_ice_lv2_1: true,
+        },
+        init_buff:{
+          16:true,
+          15:true,
+        }
+      },
+      2: {
+        name: '石傀儡',
+        type: "fighting",
+        image: "assets/dungeon/boss/6.png",
+        equipments: {},
+        basic_stats: {
+          physical_attack: 8,
+          spell_attack: 0,
+          hp: 100,
+          armor: 20,
+          mana: 50,
+          military_order: 2,
+        },
+        special_ability: {
+          magic_fire_lv1_1: true,
+          magic_fire_lv3_1: true,
+          magic_ice_lv2_1: true,
+        },
+        init_buff:{
+          14:true,
+          15:true,
+          17:true,
+        }
+      },
+    },
+    team:['2','1','1'],
+    position:'defend',
+    reward: {
+      11: 4,
+      102: 1,
+    },
   },
   4:{
     name:'神殿守卫',
