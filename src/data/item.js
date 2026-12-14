@@ -10,6 +10,11 @@
  *   use      — （可选）使用一个的效果，目前支持：
  *                resource: { 资源key: 数量 }  使用后获得资源（culture/food/magic/mine/wealth）
  *              使用 n 个就获得 n 倍
+ *   upgrade  — （可选）兵组升级时可以作为辅助材料放入（兵力表 → 兵组详情 → 培养），升级时消耗：
+ *                stats: { 属性key: 数值 }   每放 1 个就加一次（放几个加几次）
+ *                skill: '技能key'           令兵组学会这个技能；同名技能放多少个也只学会 1 个
+ *                filter(unitTemplate) → boolean （可选）哪些兵种能用，unitTemplate 是 MILITARY_UNIT 里的兵种
+ *                filter_info  （可选）不满足 filter 时的提示文字
  *   usableInBattle — （可选）true = 可以在战斗中使用（战斗界面功能栏的【道具】按钮），每次用 1 个
  *   battleUse — 战斗中使用的配置：
  *                targeting: 目标选择，写法同技能的 targeting —— { pool: 'ally' | 'enemy', count, filter }，
@@ -268,6 +273,7 @@ export const ITEM = {
     info: '令指定兵组解锁技能【羽蛇神之怒】',
     ref: '副本积分兑换',
     category: 'enhance',
+    upgrade: { skill: 'feathered_serpent_wrath' },
   },
   112: {
     name: '美洲豹图腾',
@@ -275,6 +281,7 @@ export const ITEM = {
     info: '兵组升级时的辅助材料，使用后物理攻击+6，护甲+6',
     ref: '副本积分兑换',
     category: 'enhance',
+    upgrade: { stats: { physical_attack: 6, armor: 6 } },
   },
   113: {
     name: '猎手羽饰',
@@ -282,6 +289,11 @@ export const ITEM = {
     info: '远程兵组升级时的辅助材料，使用后物理攻击+3，魔法攻击+3，生命+6',
     ref: '副本积分兑换',
     category: 'enhance',
+    upgrade: {
+      stats: { physical_attack: 3, spell_attack: 3, hp: 6 },
+      filter: (unit) => unit?.type === 'ranged',
+      filter_info: '仅限远程兵组使用',
+    },
   },
   114: {
     name: '神庙图纸',

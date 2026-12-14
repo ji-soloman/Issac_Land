@@ -13,6 +13,8 @@ import { get } from '../../system/i18n.js';
 import { game } from '../../system/function.js';
 import { TECH_TREE } from '../../data/tech_tree.js';
 import { applyRaceCostModsDetailed } from '../../data/race.js';
+import { ITEM } from '../../data/item.js';
+import { ERA } from '../../data/era.js';
 
 export class MilitaryUnitViewer {
   constructor(scene, saveData, name) {
@@ -21,6 +23,11 @@ export class MilitaryUnitViewer {
     this.mainContainer = null;
     this.tooltip = null;
     this.title = name;
+
+    // 兵组在详情页【培养】里升级后，兵力表的卡片（名字旁的等级）要跟着刷新
+    this._showingArmy = false;
+    this._onSoldierUpgraded = () => { if (this._showingArmy && this.mainContainer) this.showMyArmy(); };
+    this.scene.events.on('soldier_upgraded', this._onSoldierUpgraded);
 
     // 配置参数
     this.config = {
@@ -126,6 +133,7 @@ export class MilitaryUnitViewer {
    * 展示当前拥有的军队
    */
   showMyArmy() {
+    this._showingArmy = true;
     this.contentContainer.removeAll(true);
 
     const { width } = this.scene.scale;
@@ -196,6 +204,7 @@ export class MilitaryUnitViewer {
    * 展示图鉴网格
    */
   showGlossary() {
+    this._showingArmy = false;
     this.contentContainer.removeAll(true);
 
     const { width } = this.scene.scale;
@@ -472,7 +481,9 @@ export class MilitaryUnitViewer {
   }
 
   destroy() {
+    this.scene.events.off('soldier_upgraded', this._onSoldierUpgraded);
     if (this.mainContainer) this.mainContainer.destroy();
+    this.mainContainer = null;
     if (this.tooltip) this.tooltip.destroy();
   }
 }
@@ -2006,9 +2017,532 @@ class UnitDetailPage {
 
   // ── 装备 Tab ───────────────────────────────────
   _renderEquipTab() {
-    this._infoContainer.add(this.scene.add.text(0, 0, this.unitData?.fromArmy ? '培养' : '装备', {
+    // 兵力表（具体兵组）里这个页签是【培养】：兵组升级；兵种图鉴里还是【装备】（暂未实装）
+    if (this.unitData?.fromArmy) { this._renderUpgradeTab(); return; }
+    this._infoContainer.add(this.scene.add.text(0, 0, '装备', {
       fontSize: '18px', color: '#555555', padding: { top: 4 },
     }).setOrigin(0.5));
+  }
+
+  // ── 培养 Tab：兵组升级 ─────────────────────────────
+  // 规则：
+  //   等级上限 = 当前时代的 order + 1（每个时代都能升一级；原始时代上限 Lv.2）
+  //   升级倾向二选一：物理 / 魔法。每升一级：所选的攻击 +3，物理防御 +3，魔法防御 +3，生命 +6
+  //   辅助材料：最多放 5 个【兵组强化】里带 upgrade 配置的道具（见 item.js），可以重复放同名道具，升级时消耗：
+  //     数值类（upgrade.stats）放几个加几次；技能类（upgrade.skill）同名技能只学会 1 个，不同名的都能学会
+  //   升级费用：财富，第 N 次升级 = 50×N（Lv.1→2 要 50，Lv.2→3 要 100，Lv.3→4 要 150……）
+  //   确认后立即扣财富、生效并存档
+
+  static UPGRADE_MAX_MATERIALS = 5;
+  static UPGRADE_WEALTH_STEP = 50;
+
+  /** 从当前等级升一级要花的财富：第 N 次升级（当前 Lv.N）= 50×N */
+  _getUpgradeCost(level) {
+    return { wealth: UnitDetailPage.UPGRADE_WEALTH_STEP * Math.max(1, level) };
+  }
+
+  /** 财富够不够付这次升级 */
+  _canAffordUpgrade(cost) {
+    const res = this.saveData?.resource ?? {};
+    return Object.entries(cost).every(([k, v]) => (Number(res[k]) || 0) >= v);
+  }
+
+  /** 当前兵组的存档数据（saveData.military 里的那一条） */
+  _getSoldier() {
+    const id = this.unitData?.id;
+    return id != null ? this.saveData?.military?.[id] ?? null : null;
+  }
+
+  /** 等级上限 = 当前时代 order + 1 */
+  _getLevelCap() {
+    const eraKey = this.saveData?.process?.era ?? 'primitive';
+    return (ERA[eraKey]?.order ?? 1) + 1;
+  }
+
+  /** 物品能不能作为这个兵组的升级材料：{ ok, reason } */
+  _checkUpgradeMaterial(id) {
+    const up = ITEM[id]?.upgrade;
+    if (!up) return { ok: false, reason: '不能作为升级材料' };
+    if (typeof up.filter === 'function' && !up.filter(this.template)) {
+      return { ok: false, reason: up.filter_info ?? '这个兵组不能使用' };
+    }
+    return { ok: true, reason: '' };
+  }
+
+  /**
+   * 计算这次升级的收益：{ stats: { 属性key: 增加值 }, skills: [{ key, owned }] }
+   * skills 里 owned = 兵组已经学会过这个技能（升级后不会重复获得）
+   */
+  _calcUpgradeGain(soldier, focus, materials) {
+    const stats = {};
+    const add = (k, v) => { stats[k] = (stats[k] ?? 0) + v; };
+    add(focus === 'magic' ? 'spell_attack' : 'physical_attack', 3);
+    add('physical_defense', 3);
+    add('magic_defense', 3);
+    add('hp', 6);
+
+    const skills = [];
+    for (const id of materials) {
+      const up = ITEM[id]?.upgrade;
+      if (!up) continue;
+      for (const [k, v] of Object.entries(up.stats ?? {})) add(k, v);
+      if (up.skill && !skills.some(s => s.key === up.skill)) {
+        skills.push({ key: up.skill, owned: !!(soldier?.learnedSkills?.[up.skill] || soldier?.ability?.[up.skill]) });
+      }
+    }
+    return { stats, skills };
+  }
+
+  /** 颜色字符串 '#rrggbb' → 0xrrggbb（Phaser 图形用） */
+  static _hex(c) { return parseInt(c.slice(1), 16); }
+
+  /**
+   * 培养页用到的道具图标（item_${id} 纹理，和仓库 / 副本界面共用缓存）：
+   * 还没加载的先加载，加载完重新渲染一次培养页；已经全部就绪返回 true
+   */
+  _ensureUpgradeItemTextures() {
+    const bag = this.saveData?.item ?? {};
+    this._upItemTried ??= new Set();
+    const need = Object.keys(ITEM).filter(id => ITEM[id]?.upgrade && ITEM[id]?.image
+      && ((Number(bag[id]) || 0) > 0 || this._upgradeState?.materials.includes(id))
+      && !this.scene.textures.exists(`item_${id}`) && !this._upItemTried.has(id));
+    if (need.length === 0) return true;
+    need.forEach(id => { this._upItemTried.add(id); this.scene.load.image(`item_${id}`, ITEM[id].image); });
+    this.scene.load.once('complete', () => { if (!this._destroyed) this._rerenderUpgradeTab(); });
+    this.scene.load.start();
+    return false;
+  }
+
+  /** 道具图标（纹理没有就返回 null，由调用方用文字兜底） */
+  _addItemIcon(id, x, y, size) {
+    const key = `item_${id}`;
+    if (!this.scene.textures.exists(key)) return null;
+    return game.addFittedImage(this.scene, x, y, key, size, size);
+  }
+
+  /**
+   * 画布按钮：圆角底 + 文字。style：'primary'（深蓝）/ 'gray'（灰，不可点）/ 'cancel'（灰，可点）
+   * 返回 [背景, 文字]，调用方自己 add 进容器
+   */
+  _makeCanvasBtn(x, y, w, h, label, style, onClick, fontSize = 17) {
+    const fill = style === 'primary' ? 0x2b4878 : 0xa8a090;
+    const stroke = style === 'primary' ? 0x1a2d50 : 0x8a826e;
+    const g = this.scene.add.graphics();
+    g.fillStyle(fill, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, 6);
+    g.lineStyle(2, stroke, 1).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 6);
+    const txt = this.scene.add.text(x, y, label, {
+      fontSize: `${fontSize}px`, color: style === 'gray' ? '#eeeeee' : '#ffffff', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5);
+    const hit = this.scene.add.rectangle(x, y, w, h, 0xffffff, 0);
+    if (style !== 'gray' && onClick) {
+      hit.setInteractive({ useHandCursor: true });
+      hit.on('pointerover', () => { g.setAlpha(0.85); });
+      hit.on('pointerout', () => { g.setAlpha(1); });
+      hit.on('pointerdown', () => onClick());
+    }
+    return [g, txt, hit];
+  }
+
+  /** 圆角框（浅羊皮纸底 + 金边），返回 graphics */
+  _makeCanvasBox(x, y, w, h, { fill = 0xf5e8c8, fillAlpha = 0.35, stroke = 0xb8963e, strokeAlpha = 0.5, lineW = 1, r = 6 } = {}) {
+    const g = this.scene.add.graphics();
+    g.fillStyle(fill, fillAlpha).fillRoundedRect(x, y, w, h, r);
+    g.lineStyle(lineW, stroke, strokeAlpha).strokeRoundedRect(x, y, w, h, r);
+    return g;
+  }
+
+  _renderUpgradeTab() {
+    const c = this._infoContainer;
+    const soldier = this._getSoldier();
+    if (!soldier) {
+      c.add(this.scene.add.text(0, 0, '找不到这个兵组的数据', {
+        fontSize: '16px', color: '#8a7a5a', padding: { top: 4 },
+      }).setOrigin(0.5));
+      return;
+    }
+    // 升级倾向 / 已放入的材料：切换页签、重新渲染时保留，升级完成后清空
+    this._upgradeState ??= { focus: 'physical', materials: [] };
+    const state = this._upgradeState;
+    const MAX = UnitDetailPage.UPGRADE_MAX_MATERIALS;
+    this._ensureUpgradeItemTextures();   // 道具图标没加载的先加载，加载完会自动重新渲染
+
+    const level = soldier.level ?? 1;
+    const cap = this._getLevelCap();
+    const atCap = level >= cap;
+    const gain = this._calcUpgradeGain(soldier, state.focus, state.materials);
+    const cost = this._getUpgradeCost(level);
+    const affordable = this._canAffordUpgrade(cost);
+
+    const W = this._INFO_W - 40;
+    const L = -W / 2;
+    let y = -this._h / 2 + 20;
+    const txt = (x, ty, s, style, ox = 0, oy = 0) => {
+      const t = this.scene.add.text(x, ty, s, { padding: { top: 4 }, ...style }).setOrigin(ox, oy);
+      c.add(t);
+      return t;
+    };
+    const hint = (s, color = '#8a7a5a', align = 'left') => {
+      const t = align === 'center'
+        ? txt(0, y, s, { fontSize: '12px', color }, 0.5, 0)
+        : txt(L, y, s, { fontSize: '12px', color }, 0, 0);
+      return t;
+    };
+
+    // ── 等级 ──
+    c.add(this._sectionTitle('兵组升级', y));
+    y += 34;
+    c.add(this._makeCanvasBox(L, y, W, 50));
+    txt(L + 14, y + 25, '当前等级', { fontSize: '15px', color: '#6b4c1e' }, 0, 0.5);
+    const capT = txt(W / 2 - 14, y + 27, ` / 上限 Lv.${cap}`, { fontSize: '14px', color: '#8a7a5a' }, 1, 0.5);
+    txt(capT.x - capT.width, y + 25, `Lv.${level}`, { fontSize: '24px', color: '#2c1a00', fontStyle: 'bold' }, 1, 0.5);
+    y += 62;
+
+    // ── 升级倾向 ──
+    c.add(this._sectionTitle('升级倾向', y));
+    y += 34;
+    const FB_GAP = 12, FB_W = (W - FB_GAP) / 2, FB_H = 64;
+    [['physical', '物理', '物理攻击 +3'], ['magic', '魔法', '魔法攻击 +3']].forEach(([key, label, sub], i) => {
+      const on = state.focus === key;
+      const bx = L + i * (FB_W + FB_GAP);
+      const box = this._makeCanvasBox(bx, y, FB_W, FB_H, {
+        fill: on ? 0xe6c77a : 0xfffdf6, fillAlpha: on ? 1 : 0.7,
+        stroke: on ? 0x8a6a2a : 0xc9a86a, strokeAlpha: 1, lineW: 2,
+      });
+      c.add(box);
+      txt(bx + FB_W / 2, y + 24, label, { fontSize: '17px', color: on ? '#2c1a00' : '#6b4c1e', fontStyle: 'bold' }, 0.5, 0.5);
+      txt(bx + FB_W / 2, y + 46, sub, { fontSize: '12px', color: '#8a6a2e' }, 0.5, 0.5);
+      const hit = this.scene.add.rectangle(bx + FB_W / 2, y + FB_H / 2, FB_W, FB_H, 0xffffff, 0)
+        .setInteractive({ useHandCursor: !on });
+      if (!on) {
+        hit.on('pointerover', () => box.setAlpha(0.8));
+        hit.on('pointerout', () => box.setAlpha(1));
+        hit.on('pointerdown', () => { state.focus = key; this._rerenderUpgradeTab(); });
+      }
+      c.add(hit);
+    });
+    y += FB_H + 6;
+    hint('每升一级：所选的攻击 +3，物理防御 +3，魔法防御 +3，生命 +6');
+    y += 24;
+
+    // ── 辅助材料 ──
+    c.add(this._sectionTitle(`辅助材料（${state.materials.length}/${MAX}）`, y));
+    y += 34;
+    const SW = 72, SH = 88, SG = 10;
+    const sx0 = -((MAX * SW + (MAX - 1) * SG) / 2);
+    for (let i = 0; i < MAX; i++) {
+      const id = state.materials[i];
+      const sx = sx0 + i * (SW + SG);
+      const box = id
+        ? this._makeCanvasBox(sx, y, SW, SH, { fill: 0xfffdf6, fillAlpha: 1, stroke: 0xb8963e, strokeAlpha: 1, lineW: 2 })
+        : this._makeCanvasBox(sx, y, SW, SH, { fill: 0xfffdf6, fillAlpha: 0.5, stroke: 0xc9b07a, strokeAlpha: 0.9, lineW: 2 });
+      c.add(box);
+      if (id) {
+        const icon = this._addItemIcon(id, sx + SW / 2, y + 34, 44);
+        if (icon) c.add(icon);
+        txt(sx + SW / 2, y + SH - 8, ITEM[id]?.name ?? id, {
+          fontSize: '11px', color: '#2c1a00', align: 'center', wordWrap: { width: SW - 6, useAdvancedWrap: true },
+        }, 0.5, 1);
+      } else {
+        txt(sx + SW / 2, y + 36, '+', { fontSize: '28px', color: '#c9a86a' }, 0.5, 0.5);
+        txt(sx + SW / 2, y + 62, '放入材料', { fontSize: '11px', color: '#9a8a6a' }, 0.5, 0.5);
+      }
+      const hit = this.scene.add.rectangle(sx + SW / 2, y + SH / 2, SW, SH, 0xffffff, 0)
+        .setInteractive({ useHandCursor: true });
+      hit.on('pointerover', () => box.setAlpha(0.75));
+      hit.on('pointerout', () => box.setAlpha(1));
+      // 点格子：空格 = 放入材料；已放材料的格子 = 打开选择界面更换这一格（移除要点右上角的 ×）
+      hit.on('pointerdown', () => this._showMaterialPicker(id ? i : null));
+      c.add(hit);
+
+      // 已放材料的格子右上角的 ×：点了才移除（叠在格子上面，点 × 不会触发更换）
+      if (id) {
+        const XR = 9, xx = sx + SW - 2, xy = y + 2;
+        const xBg = this.scene.add.circle(xx, xy, XR, 0xc0392b, 1).setStrokeStyle(1.5, 0xffffff, 1);
+        const xTxt = txt(xx, xy, '×', { fontSize: '14px', color: '#ffffff', fontStyle: 'bold', padding: { top: 2 } }, 0.5, 0.5);
+        c.add(xBg);
+        c.bringToTop(xTxt);
+        const xHit = this.scene.add.circle(xx, xy, XR + 3, 0xffffff, 0).setInteractive({ useHandCursor: true });
+        xHit.on('pointerover', () => { xBg.setScale(1.15); xTxt.setScale(1.15); });
+        xHit.on('pointerout', () => { xBg.setScale(1); xTxt.setScale(1); });
+        xHit.on('pointerdown', () => { state.materials.splice(i, 1); this._rerenderUpgradeTab(); });
+        c.add(xHit);
+      }
+    }
+    y += SH + 14;
+
+    // ── 本次升级效果 ──
+    c.add(this._sectionTitle('本次升级效果', y));
+    y += 34;
+    const order = [...ALL_STAT_KEYS, ...Object.keys(gain.stats).filter(k => !ALL_STAT_KEYS.includes(k))];
+    const statKeys = order.filter(k => gain.stats[k]);
+    const ROW = 26, BP = 10, COL_GAP = 36;
+    const statRows = Math.ceil(statKeys.length / 2);
+    const boxH = BP * 2 + (statRows + gain.skills.length) * ROW;
+    c.add(this._makeCanvasBox(L, y, W, boxH));
+    const colW = (W - BP * 2 - COL_GAP) / 2;
+    statKeys.forEach((k, i) => {
+      const cx = L + BP + 4 + (i % 2) * (colW + COL_GAP);
+      const cy = y + BP + Math.floor(i / 2) * ROW + ROW / 2;
+      txt(cx, cy, MILITARY_TRANSLATE[k] ?? k, { fontSize: '14px', color: '#6b4c1e' }, 0, 0.5);
+      txt(cx + colW - 8, cy, `+${gain.stats[k]}`, { fontSize: '14px', color: '#2f7a2f', fontStyle: 'bold' }, 1, 0.5);
+    });
+    gain.skills.forEach((sk, i) => {
+      const cy = y + BP + (statRows + i) * ROW + ROW / 2;
+      const nm = MILITARY_SKILL[sk.key]?.name ?? sk.key;
+      if (sk.owned) {
+        txt(L + BP + 4, cy, `技能【${nm}】已经学会，不会重复获得`, { fontSize: '14px', color: '#8a7a5a' }, 0, 0.5);
+      } else {
+        const a = txt(L + BP + 4, cy, '学会技能 ', { fontSize: '14px', color: '#6b4c1e' }, 0, 0.5);
+        txt(a.x + a.width, cy, `【${nm}】`, { fontSize: '14px', color: '#2b4878', fontStyle: 'bold' }, 0, 0.5);
+      }
+    });
+    y += boxH + 14;
+
+    // ── 升级消耗（到上限后不显示）──
+    if (!atCap) {
+      const have = Number(this.saveData?.resource?.wealth) || 0;
+      const parts = [
+        ['升级消耗：', { fontSize: '15px', color: '#6b4c1e' }],
+        [`财富 ×${cost.wealth}`, { fontSize: '15px', color: affordable ? '#2c1a00' : '#c0392b', fontStyle: 'bold' }],
+        [`（当前 ${have}）`, { fontSize: '12px', color: '#9a8a6a' }],
+      ].map(([s, st]) => txt(0, y + 12, s, st, 0, 0.5));
+      const total = parts.reduce((sum, t) => sum + t.width, 0);
+      let px = -total / 2;
+      parts.forEach(t => { t.setX(px); px += t.width; });
+      y += 30;
+    }
+
+    // ── 升级按钮 ──
+    const canUp = !atCap && affordable;
+    const label = atCap ? '已达等级上限' : (affordable ? `升级到 Lv.${level + 1}` : '财富不足');
+    c.add(this._makeCanvasBtn(0, y + 22, 200, 44, label, canUp ? 'primary' : 'gray', () => this._confirmUpgrade()));
+  }
+
+  _rerenderUpgradeTab() {
+    if (this._destroyed || this.currentTab !== 'equip') return;
+    this._infoContainer.removeAll(true);
+    this._renderEquipTab();
+  }
+
+  /**
+   * 画布弹窗：全屏半透明遮罩（挡住下层点击，点空白处关闭）+ 居中面板 + 右上角 ×。
+   * 返回 { panel, w, h, close }，panel 是以面板中心为原点的容器
+   */
+  _openUpgradeModal(w, h) {
+    this._closeUpgradeModal();
+    const { width, height } = this.scene.scale;
+    const DEPTH = DETAIL_DEPTH + 30;
+    const overlay = this.scene.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.45)
+      .setDepth(DEPTH).setInteractive();
+    const panel = this.scene.add.container(width / 2, height / 2).setDepth(DEPTH + 1);
+    const bg = this._makeCanvasBox(-w / 2, -h / 2, w, h, { fill: 0xfaf5e6, fillAlpha: 1, stroke: 0xc9a86a, strokeAlpha: 1, r: 10 });
+    // 面板本身也要能接住点击，避免点到面板空白处被当成点遮罩而关闭
+    const block = this.scene.add.rectangle(0, 0, w, h, 0xffffff, 0).setInteractive();
+    panel.add([bg, block]);
+    const close = () => {
+      overlay.destroy();
+      panel.destroy(true);
+      if (this._upModal?.panel === panel) this._upModal = null;
+    };
+    overlay.on('pointerdown', close);
+    const x = this.scene.add.text(w / 2 - 18, -h / 2 + 16, '×', {
+      fontSize: '26px', color: '#8a6a2e', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    x.on('pointerdown', close);
+    panel.add(x);
+    this._upModal = { panel, close };
+    return { panel, w, h, close };
+  }
+
+  _closeUpgradeModal() {
+    this._upModal?.close();
+    this._upModal = null;
+  }
+
+  /**
+   * 选择辅助材料：列出仓库里所有能作为升级材料的道具（兵种不符合的置灰）。
+   * replaceIndex 为空 = 点了空格，选中的道具放进新的一格；
+   * replaceIndex 是数字 = 点了已放材料的格子，选中的道具换掉这一格里原来的材料
+   */
+  _showMaterialPicker(replaceIndex = null) {
+    const state = this._upgradeState;
+    const MAX = UnitDetailPage.UPGRADE_MAX_MATERIALS;
+    const replacing = replaceIndex != null && state.materials[replaceIndex] != null;
+    if (!replacing && state.materials.length >= MAX) return;
+    const replacedId = replacing ? state.materials[replaceIndex] : null;
+    const bag = this.saveData?.item ?? {};
+    const ids = Object.keys(ITEM).filter(id => ITEM[id]?.upgrade && (Number(bag[id]) || 0) > 0)
+      .sort((a, b) => Number(a) - Number(b));
+
+    const W = 460, ROW_H = 70, ROW_GAP = 8, HEAD = 56, PAD = 20;
+    const H = ids.length === 0 ? 150 : HEAD + ids.length * (ROW_H + ROW_GAP) - ROW_GAP + PAD;
+    const { panel, close } = this._openUpgradeModal(W, H);
+    const add = (o) => { panel.add(o); return o; };
+    add(this.scene.add.text(0, -H / 2 + 26, replacing ? '更换辅助材料' : '选择辅助材料', {
+      fontSize: '18px', color: '#2c1a00', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5));
+
+    if (ids.length === 0) {
+      add(this.scene.add.text(0, 18, '仓库里没有可以用于升级的【兵组强化】道具', {
+        fontSize: '14px', color: '#9a8a6a', padding: { top: 4 },
+      }).setOrigin(0.5));
+      return;
+    }
+
+    const RW = W - PAD * 2;
+    ids.forEach((id, i) => {
+      const def = ITEM[id];
+      const owned = Number(bag[id]) || 0;
+      const placed = state.materials.filter(m => m === id).length;
+      const check = this._checkUpgradeMaterial(id);
+      // 更换时，和这一格当前材料同名的道具：蓝色边框标出来，淡化且不能点（换成同名没有意义）
+      const isCurrent = replacing && id === replacedId;
+      const usable = !isCurrent && check.ok && owned - placed > 0;
+      const top = -H / 2 + HEAD + i * (ROW_H + ROW_GAP);
+      const L = -RW / 2;
+
+      const row = this.scene.add.container(0, 0);
+      const box = this._makeCanvasBox(L, top, RW, ROW_H, {
+        fill: usable ? 0xfffdf6 : 0xefe8d8, fillAlpha: 1,
+        stroke: isCurrent ? 0x2e86de : 0xd8c69a, strokeAlpha: 1, lineW: isCurrent ? 3 : 1,
+      });
+      row.add(box);
+      const icon = this._addItemIcon(id, L + 32, top + ROW_H / 2, 44);
+      if (icon) row.add(icon);
+      const tx = L + 64;
+      const nameT = this.scene.add.text(tx, top + 8, def.name, {
+        fontSize: '15px', color: '#2c1a00', fontStyle: 'bold', padding: { top: 4 },
+      });
+      row.add(nameT);
+      row.add(this.scene.add.text(tx, top + 30, def.info ?? '', {
+        fontSize: '12px', color: '#6b4c1e', padding: { top: 2 },
+        wordWrap: { width: RW - 64 - 80, useAdvancedWrap: true },
+      }));
+      if (!check.ok) {
+        // 不能用的原因：红字，跟在名字后面
+        row.add(this.scene.add.text(nameT.x + nameT.width + 10, top + 10, check.reason, {
+          fontSize: '12px', color: '#c0392b', padding: { top: 4 },
+        }));
+      }
+      row.add(this.scene.add.text(-L - 12, top + ROW_H / 2, placed > 0 ? `拥有 ${owned}\n已放入 ${placed}` : `拥有 ${owned}`, {
+        fontSize: '13px', color: '#8a6a2e', align: 'right', lineSpacing: 2, padding: { top: 4 },
+      }).setOrigin(1, 0.5));
+      if (!usable) row.setAlpha(0.6);
+      add(row);
+
+      if (usable) {
+        const hit = this.scene.add.rectangle(0, top + ROW_H / 2, RW, ROW_H, 0xffffff, 0)
+          .setInteractive({ useHandCursor: true });
+        hit.on('pointerover', () => box.setAlpha(0.7));
+        hit.on('pointerout', () => box.setAlpha(1));
+        hit.on('pointerdown', () => {
+          if (replacing) state.materials[replaceIndex] = id;
+          else if (state.materials.length < MAX) state.materials.push(id);
+          else return;
+          close();
+          this._rerenderUpgradeTab();
+        });
+        add(hit);
+      }
+    });
+  }
+
+  /** 升级确认：列出等级变化、财富消耗和要消耗的材料，确认后执行 */
+  _confirmUpgrade() {
+    const soldier = this._getSoldier();
+    if (!soldier) return;
+    const state = this._upgradeState;
+    const level = soldier.level ?? 1;
+    if (level >= this._getLevelCap()) return;
+    const cost = this._getUpgradeCost(level);
+    if (!this._canAffordUpgrade(cost)) return;
+
+    const counts = {};
+    state.materials.forEach(id => { counts[id] = (counts[id] ?? 0) + 1; });
+    const matText = Object.entries(counts).map(([id, n]) => `${ITEM[id]?.name ?? id}×${n}`).join('、');
+
+    const W = 380, H = 240;
+    const { panel, close } = this._openUpgradeModal(W, H);
+    const line = (y, s, style) => panel.add(this.scene.add.text(0, y, s, {
+      fontSize: '15px', color: '#2c1a00', align: 'center', padding: { top: 4 },
+      wordWrap: { width: W - 40, useAdvancedWrap: true }, ...style,
+    }).setOrigin(0.5));
+    line(-H / 2 + 26, '确认升级', { fontSize: '18px', fontStyle: 'bold' });
+    line(-50, `${this.template?.name ?? ''} Lv.${level} → Lv.${level + 1}`, { fontStyle: 'bold' });
+    line(-24, `升级倾向：${state.focus === 'magic' ? '魔法' : '物理'}`);
+    line(2, `消耗：财富 ×${cost.wealth}`);
+    line(28, matText ? `辅助材料：${matText}` : '没有放入辅助材料', { fontSize: '13px', color: '#6b4c1e' });
+    panel.add(this._makeCanvasBtn(-70, H / 2 - 36, 120, 40, '确认', 'primary', () => { close(); this._doUpgrade(); }, 16));
+    panel.add(this._makeCanvasBtn(70, H / 2 - 36, 120, 40, '取消', 'cancel', close, 16));
+  }
+
+  /** 执行升级：加属性、学技能、消耗材料、等级 +1、存档、刷新 */
+  _doUpgrade() {
+    const soldier = this._getSoldier();
+    if (!soldier) return;
+    const state = this._upgradeState;
+    const level = soldier.level ?? 1;
+    if (level >= this._getLevelCap()) return;
+    const cost = this._getUpgradeCost(level);
+    if (!this._canAffordUpgrade(cost)) {
+      game.showTips(this.scene, '财富不足，无法升级');
+      this._rerenderUpgradeTab();
+      return;
+    }
+
+    // 材料再校验一次（数量够、兵种符合），不符合的直接剔除，不消耗
+    const bag = this.saveData.item ?? (this.saveData.item = {});
+    const used = {};
+    const materials = state.materials.filter(id => {
+      if (!this._checkUpgradeMaterial(id).ok) return false;
+      if ((used[id] ?? 0) + 1 > (Number(bag[id]) || 0)) return false;
+      used[id] = (used[id] ?? 0) + 1;
+      return true;
+    });
+
+    const gain = this._calcUpgradeGain(soldier, state.focus, materials);
+    soldier.stats ??= {};
+    for (const [k, v] of Object.entries(gain.stats)) {
+      soldier.stats[k] = (Number(soldier.stats[k]) || 0) + v;
+    }
+
+    // 学会技能：进入已学习技能池；主动技能携带未满 4 个时自动携带上
+    soldier.learnedSkills ??= {};
+    soldier.ability ??= {};
+    const learned = [];
+    for (const sk of gain.skills) {
+      if (sk.owned) continue;
+      soldier.learnedSkills[sk.key] = true;
+      const isActive = (MILITARY_SKILL[sk.key]?.type ?? 'initiative') === 'initiative';
+      const carried = Object.keys(soldier.ability).filter(k => soldier.ability[k]
+        && (MILITARY_SKILL[k]?.type ?? 'initiative') === 'initiative').length;
+      if (!isActive || carried < 4) soldier.ability[sk.key] = true;
+      learned.push(MILITARY_SKILL[sk.key]?.name ?? sk.key);
+    }
+
+    // 消耗材料
+    for (const [id, n] of Object.entries(used)) {
+      bag[id] = (Number(bag[id]) || 0) - n;
+      if (bag[id] <= 0) delete bag[id];
+    }
+
+    // 扣升级费用（财富）
+    const res = this.saveData.resource ?? (this.saveData.resource = {});
+    for (const [k, v] of Object.entries(cost)) res[k] = (Number(res[k]) || 0) - v;
+
+    soldier.level = level + 1;
+    this.unitData.level = soldier.level;
+    this.unitData.current_stats = soldier.stats;
+    this.unitData.current_ability = soldier.ability;
+    this.unitData.current_learned_skills = soldier.learnedSkills;
+    this._upgradeState = { focus: state.focus, materials: [] };
+
+    saveSystem.save();
+    this.scene.topInfoBar?.refresh?.();   // 顶部资源栏的财富立即更新
+    this.scene.events.emit('soldier_upgraded', this.unitData.id);
+    game.showTips(this.scene, `${this.template?.name ?? ''}升级到了 Lv.${soldier.level}`
+      + (learned.length ? `，学会了【${learned.join('】【')}】` : ''));
+    this._rerenderUpgradeTab();
   }
 
   // ── 训练 Tab ───────────────────────────────────
@@ -2588,6 +3122,8 @@ class UnitDetailPage {
   destroy() {
     this._closeSkillSwapPanel();
     this._closeAllStatsPanel();
+    this._closeUpgradeModal();
+    this._destroyed = true;
     this._hideTip();
     this.scene.tweens.add({
       targets: [this.root, this.overlay],

@@ -582,10 +582,13 @@ export class GameScene extends Phaser.Scene {
   // 屏幕左下角的常驻小面板，前两个按钮都可以【空行动】直接进入下个回合：
   //   · 进入下个回合（计入回合）    完整结算，回合数 +1（等同玩家点“下一回合”，只是不要求有行动）
   //   · 进入下个回合（不计入回合）  完整结算（收入、各种倒计时、时代判定都照常），但回合数不 +1
+  // 成为GM 之后会多出【发放道具】按钮（只有 GM 模式下显示），可以把指定数量的道具直接发到仓库。
   // 位置想调整只改 GM_PANEL_MARGIN；面板在各系统全屏界面（深度 1000+）之下，打开那些界面时点不到。
   createGmPanel() {
     const W = 220, BTN_H = 30, GAP = 8, PAD = 10, TITLE_H = 22, GM_PANEL_MARGIN = 12;
-    const H = PAD + TITLE_H + 4 * BTN_H + 3 * GAP + PAD;
+    // 面板高度随按钮数变化：普通 4 个，GM 模式下多一个【发放道具】
+    const calcH = (n) => PAD + TITLE_H + n * BTN_H + (n - 1) * GAP + PAD;
+    let H = calcH(this.saveData.gm === true ? 5 : 4);
 
     const panel = this.add.container(0, 0).setDepth(900).setScrollFactor(0);
     const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.6)
@@ -630,14 +633,180 @@ export class GameScene extends Phaser.Scene {
         const isGm = this.saveData.gm === true;
         gmBtn.txt.setText(isGm ? '移除GM' : '成为GM');
         gmBtn.btn.setFillStyle(isGm ? GM_OFF_COLOR : GM_ON_COLOR, 1);
+        if (!isGm) this._closeGmItemPanel();
+        layout();
         saveSystem.save();
         game.showTips(this, isGm ? '已成为GM' : '已移除GM');
       });
 
+    // GM 模式专属：发放道具（打开道具选择面板，见 toggleGmItemPanel）
+    const itemBtn = addBtn(4, '发放道具到仓库', 0xb7950b, () => this.toggleGmItemPanel());
+
     const place = (w, h) => panel.setPosition(GM_PANEL_MARGIN, h - H - GM_PANEL_MARGIN);
-    place(this.scale.width, this.scale.height);
+    // 按当前是否 GM 显示 / 隐藏【发放道具】，并调整面板高度（底边贴住屏幕下沿不变）
+    const layout = () => {
+      const isGm = this.saveData.gm === true;
+      itemBtn.btn.setVisible(isGm);
+      itemBtn.txt.setVisible(isGm);
+      H = calcH(isGm ? 5 : 4);
+      bg.setSize(W, H);
+      bg.input?.hitArea?.setSize(W, H);
+      place(this.scale.width, this.scale.height);
+    };
+    layout();
     this.scale.on('resize', (size) => place(size.width, size.height));
     this.gmPanel = panel;
+  }
+
+  /**
+   * GM：发放道具到仓库。面板在 GM 面板右边：
+   *   上面是全部道具（按编号排列，点一下选中），下面选数量（−10 / −1 / +1 / +10，
+   *   也可以点数量框后直接用键盘输入数字，回车确认），点【发放】把道具加进 saveData.item。
+   */
+  toggleGmItemPanel() {
+    if (this._gmItemPanel) { this._closeGmItemPanel(); return; }
+    if (this._regionAdjustPanel) this._closeRegionImageAdjust();   // 两个面板在同一个位置，只开一个
+
+    const ids = Object.keys(ITEM).sort((a, b) => Number(a) - Number(b));
+    const W = 400, PAD = 10, MARGIN = 12;
+    const COLS = 3, CELL_GAP = 6, CELL_H = 26;
+    const CELL_W = (W - PAD * 2 - CELL_GAP * (COLS - 1)) / COLS;
+    const rows = Math.ceil(ids.length / COLS);
+    const gridTop = PAD + 26;
+    const gridH = rows * CELL_H + (rows - 1) * CELL_GAP;
+    const H = gridTop + gridH + 14 + 22 + 10 + 30 + 12 + 30 + PAD;
+
+    const panel = this.add.container(0, 0).setDepth(901).setScrollFactor(0);
+    const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.75)
+      .setOrigin(0, 0).setStrokeStyle(1, 0xb7950b, 0.9).setInteractive();
+    // 悬停在面板上时锁住地图的拖动/滚轮
+    bg.on('pointerover', () => { const mv = this.mapView; if (mv?.interactionEnabled) { mv.disableInteraction(); this._gmItemMapLocked = true; } });
+    bg.on('pointerout', () => { if (this._gmItemMapLocked) { this._gmItemMapLocked = false; this.mapView?.enableInteraction(); } });
+    panel.add(bg);
+
+    const text = (x, y, s, style = {}) => {
+      const t = this.add.text(x, y, s, { fontSize: '13px', color: '#ffffff', padding: { top: 3 }, ...style });
+      panel.add(t);
+      return t;
+    };
+    const button = (x, y, w, h, label, color, onClick) => {
+      const b = this.add.rectangle(x, y, w, h, color, 1).setOrigin(0, 0)
+        .setStrokeStyle(1, 0xffffff, 0.5).setInteractive({ useHandCursor: true });
+      const t = this.add.text(x + w / 2, y + h / 2, label, {
+        fontSize: '12px', color: '#ffffff', fontStyle: 'bold', padding: { top: 3 },
+      }).setOrigin(0.5);
+      b.on('pointerover', () => b.setAlpha(0.8));
+      b.on('pointerout', () => b.setAlpha(1));
+      b.on('pointerdown', () => b.setAlpha(0.6));
+      b.on('pointerup', () => { b.setAlpha(1); onClick(); });
+      panel.add([b, t]);
+      return { b, t };
+    };
+
+    text(PAD, PAD, '发放道具到仓库', { fontSize: '14px', color: '#ffcc00', fontStyle: 'bold' });
+
+    // 状态：选中的道具 / 数量 / 是否正在用键盘输入数量
+    const st = { id: null, qty: 1, typing: false, buf: '' };
+    const MAX_QTY = 9999;
+
+    // ── 道具格子 ──
+    const cells = {};
+    ids.forEach((id, i) => {
+      const x = PAD + (i % COLS) * (CELL_W + CELL_GAP);
+      const y = gridTop + Math.floor(i / COLS) * (CELL_H + CELL_GAP);
+      const cell = this.add.rectangle(x, y, CELL_W, CELL_H, 0x333333, 1).setOrigin(0, 0)
+        .setStrokeStyle(1, 0x777777, 0.8).setInteractive({ useHandCursor: true });
+      const t = this.add.text(x + CELL_W / 2, y + CELL_H / 2, `${id} ${ITEM[id]?.name ?? ''}`, {
+        fontSize: '12px', color: '#dddddd', padding: { top: 3 },
+      }).setOrigin(0.5);
+      // 名字太长就缩小到放得下
+      if (t.width > CELL_W - 6) t.setScale((CELL_W - 6) / t.width);
+      cell.on('pointerover', () => { if (st.id !== id) cell.setFillStyle(0x4a4a4a, 1); });
+      cell.on('pointerout', () => { if (st.id !== id) cell.setFillStyle(0x333333, 1); });
+      cell.on('pointerup', () => select(id));
+      panel.add([cell, t]);
+      cells[id] = { cell, t };
+    });
+
+    let y = gridTop + gridH + 14;
+    const infoLine = text(PAD, y, '', { fontSize: '13px', color: '#aaddff' });
+    y += 22 + 10;
+
+    // ── 数量 ──
+    const BW = 52, QW = W - PAD * 2 - BW * 4 - 6 * 4;
+    button(PAD, y, BW, 30, '−10', 0x555555, () => setQty(st.qty - 10));
+    button(PAD + (BW + 6), y, BW, 30, '−1', 0x555555, () => setQty(st.qty - 1));
+    const qx = PAD + 2 * (BW + 6);
+    const qBox = this.add.rectangle(qx, y, QW, 30, 0x111111, 1).setOrigin(0, 0)
+      .setStrokeStyle(1, 0x888888, 1).setInteractive({ useHandCursor: true });
+    const qText = this.add.text(qx + QW / 2, y + 15, '', {
+      fontSize: '16px', color: '#ffffff', fontStyle: 'bold', padding: { top: 3 },
+    }).setOrigin(0.5);
+    panel.add([qBox, qText]);
+    button(qx + QW + 6, y, BW, 30, '+1', 0x555555, () => setQty(st.qty + 1));
+    button(qx + QW + 6 + BW + 6, y, BW, 30, '+10', 0x555555, () => setQty(st.qty + 10));
+    y += 30 + 12;
+
+    button(PAD, y, (W - PAD * 2 - 8) / 2, 30, '发放', 0x27ae60, () => grant());
+    button(PAD + (W - PAD * 2 - 8) / 2 + 8, y, (W - PAD * 2 - 8) / 2, 30, '关闭', 0x2980b9, () => this._closeGmItemPanel());
+
+    const refresh = () => {
+      for (const [id, { cell, t }] of Object.entries(cells)) {
+        const on = id === st.id;
+        cell.setFillStyle(on ? 0xb7950b : 0x333333, 1);
+        cell.setStrokeStyle(1, on ? 0xffe08a : 0x777777, on ? 1 : 0.8);
+        t.setColor(on ? '#ffffff' : '#dddddd');
+      }
+      const owned = st.id ? (Number(this.saveData.item?.[st.id]) || 0) : 0;
+      infoLine.setText(st.id ? `已选：${ITEM[st.id]?.name ?? st.id}（仓库现有 ${owned}）` : '先点上面选一个道具');
+      qText.setText(st.typing ? `${st.buf}|` : String(st.qty));
+      qBox.setStrokeStyle(st.typing ? 2 : 1, st.typing ? 0xffcc00 : 0x888888, 1);
+    };
+    const setQty = (n) => {
+      st.typing = false;
+      st.qty = Math.max(1, Math.min(MAX_QTY, Math.floor(Number(n) || 1)));
+      refresh();
+    };
+    const select = (id) => { st.id = id; refresh(); };
+    const grant = () => {
+      if (st.typing) setQty(st.buf);
+      if (!st.id) { game.showTips(this, '先选择要发放的道具'); return; }
+      this.saveData.item ??= {};
+      this.saveData.item[st.id] = (Number(this.saveData.item[st.id]) || 0) + st.qty;
+      saveSystem.save();
+      game.showTips(this, `已发放【${ITEM[st.id]?.name ?? st.id}】×${st.qty} 到仓库`);
+      refresh();
+    };
+
+    // 点数量框 → 用键盘输入数字（Backspace 删除，Enter 确认，Esc 取消）
+    qBox.on('pointerup', () => { st.typing = true; st.buf = ''; refresh(); });
+    this._gmItemKeyHandler = (e) => {
+      if (!st.typing) return;
+      if (/^[0-9]$/.test(e.key)) { if (st.buf.length < 4) st.buf += e.key; }
+      else if (e.key === 'Backspace') st.buf = st.buf.slice(0, -1);
+      else if (e.key === 'Enter') { setQty(st.buf || st.qty); return; }
+      else if (e.key === 'Escape') { st.typing = false; }
+      else return;
+      refresh();
+    };
+    this.input.keyboard?.on('keydown', this._gmItemKeyHandler);
+
+    refresh();
+
+    const place = (w, h) => panel.setPosition(MARGIN + 220 + MARGIN, h - H - MARGIN);
+    place(this.scale.width, this.scale.height);
+    this._gmItemResize = (size) => place(size.width, size.height);
+    this.scale.on('resize', this._gmItemResize);
+    this._gmItemPanel = panel;
+  }
+
+  _closeGmItemPanel() {
+    if (!this._gmItemPanel) return;
+    if (this._gmItemMapLocked) { this._gmItemMapLocked = false; this.mapView?.enableInteraction(); }
+    if (this._gmItemResize) { this.scale.off('resize', this._gmItemResize); this._gmItemResize = null; }
+    if (this._gmItemKeyHandler) { this.input.keyboard?.off('keydown', this._gmItemKeyHandler); this._gmItemKeyHandler = null; }
+    this._gmItemPanel.destroy(true);
+    this._gmItemPanel = null;
   }
 
   /**
@@ -647,6 +816,7 @@ export class GameScene extends Phaser.Scene {
    */
   toggleRegionImageAdjust() {
     if (this._regionAdjustPanel) { this._closeRegionImageAdjust(); return; }
+    this._closeGmItemPanel();   // 和发放道具面板在同一个位置，只开一个
     const mv = this.mapView;
     if (!mv) return;
     if (!mv.regionImages.length) {

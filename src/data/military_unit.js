@@ -156,7 +156,6 @@ export const MILITARY_UNIT = {
     },
     special_ability: {
       pitch: true,
-      mutation_devil_lv3_1: true,
     },
     training: {
       cost: {

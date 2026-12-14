@@ -904,4 +904,10 @@ export const MILITARY_SKILL = {
     level: 8,
     des: '',
   },
+  // 羽蛇神之怒：兵组升级时放入【羽蛇神图腾】（item 111）学会；效果待定，暂时没有 skill 函数（战斗里使用时提示尚未实装）
+  feathered_serpent_wrath: {
+    name: '羽蛇神之怒',
+    type: 'initiative',
+    des: '',
+  },
 }
