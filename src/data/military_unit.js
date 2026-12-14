@@ -1,3 +1,6 @@
+// 字段补充说明：
+//   filter.tech  训练需要的科技 { 科技key: true }，全部解锁才能训练
+//   disabled     （可选）true = 暂时关闭，图鉴里显示但无法训练（科技要求显示【暂未开放】）
 export const MILITARY_UNIT = {
   scout: {
     name: "斥候",
@@ -131,6 +134,11 @@ export const MILITARY_UNIT = {
       },
       round: 1,
     },
+    filter: {
+      tech: {
+        construction_5: true, // 工具
+      }
+    }
   },
   pitcher: {
     name: "投石手",
@@ -219,8 +227,10 @@ export const MILITARY_UNIT = {
       round: 2,
     },
   },
+  // disabled: true —— 暂时关闭：图鉴里照常显示，但科技要求显示【暂未开放】，无法训练（GM 也不行）
   Inquisition: {
     name: "宗教审判官",
+    disabled: true,
     type: "ranged",
     image: "assets/military/soliders/Inquisition.jpg",
     quality: 'epic',

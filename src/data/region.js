@@ -263,7 +263,7 @@ export const REGION = {
   academy: {
     name: '学院特区',
     effect_info: '每回合文化+4；加工品槽位+1；开启学派',
-    requireInfo: '解锁科技【教育】',
+    requireInfo: '解锁科技【著作】',
     effect: {
       normal: {
         processedItem_slot: 1,

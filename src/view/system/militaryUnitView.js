@@ -1877,7 +1877,13 @@ class UnitDetailPage {
     }).setOrigin(0, 0));
     y += 24;
 
-    if (Object.keys(filterTech).length === 0) {
+    if (t?.disabled === true) {
+      // 暂时关闭的兵种（MILITARY_UNIT 里 disabled: true）：无法解锁
+      c.add(this.scene.add.text(-W / 2 + pad, y, '• 暂未开放', {
+        fontSize: '14px', color: '#c0392b', padding: { top: 4 },
+      }).setOrigin(0, 0));
+      y += 22;
+    } else if (Object.keys(filterTech).length === 0) {
       c.add(this.scene.add.text(-W / 2 + pad, y, '无', {
         fontSize: '14px', color: '#8a7a5a', padding: { top: 4 },
       }).setOrigin(0, 0));
@@ -2028,7 +2034,8 @@ class UnitDetailPage {
     y += 36;
 
     // ── 训练按钮（动态刷新） ───────────────────────
-    const techMet = Object.keys(filterTech).every(k => !!unlocked[k]);
+    // 暂时关闭的兵种（disabled: true）视为科技条件永远不满足
+    const techMet = t?.disabled !== true && Object.keys(filterTech).every(k => !!unlocked[k]);
     const BW = 130, BH = 38;
     const btnBg = this.scene.add.image(0, y + BH / 2, 'common_btn').setDisplaySize(BW, BH).setAlpha(0.5);
     const btnTxt = this.scene.add.text(0, y + BH / 2, '训练', {

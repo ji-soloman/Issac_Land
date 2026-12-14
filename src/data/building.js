@@ -487,7 +487,7 @@ export const BUILDING = {
   library: {
     name: '图书馆',
     effect_info: '文化+3；施法人口+1；可以抄录卷轴',
-    tech_info: '教育',
+    tech_info: '著作',
     region_info: '学院区',
     require_region(category) {
       return category.academy;
@@ -794,7 +794,7 @@ export const BUILDING = {
   temple: {
     name: '神殿',
     effect_info: '住房+4；施法人口+4；进入【小亚细亚之战】',
-    tech_info: '宗教',
+    tech_info: '神学',
     region_info: '圣地',
     require_region(category) {
       return category.holy;
@@ -857,7 +857,7 @@ export const BUILDING = {
   altar: {
     name: '祭坛',
     effect_info: '文化+4；施法人口+3',
-    tech_info: '宗教',
+    tech_info: '神学',
     region_info: '圣地',
     require_region(category) {
       return category.holy;
@@ -989,13 +989,13 @@ export const BUILDING = {
   tax_office: {
     name: '税务所',
     effect_info: '财富+7',
-    tech_info: '初级政府',
+    tech_info: '数学',
     region_info: '主城区',
     require_region(category) {
       return category.main;
     },
     require_tech(tech) {
-      return tech.gov_1;
+      return tech.math_1;
     },
     cost: {
       mine: 8,
@@ -1011,7 +1011,7 @@ export const BUILDING = {
   pier: {
     name: '栈桥',
     effect_info: '财富+2；船只人口+2；贸易路线+1',
-    tech_info: '天文导航',
+    tech_info: '观星',
     region_info: '港口',
     require_region(category) {
       return category.harbor;
@@ -1033,7 +1033,7 @@ export const BUILDING = {
   lighthouse: {
     name: '灯塔',
     effect_info: '船只人口+2；贸易路线+2',
-    tech_info: '天文导航',
+    tech_info: '观星',
     region_info: '港口',
     require_region(category) {
       return category.harbor;
@@ -1136,7 +1136,7 @@ export const BUILDING = {
   city_hall: {
     name: '市政厅',
     effect_info: '财富+6，文化+2；住房+10；步兵人口+2；民生行动+1',
-    tech_info: '雕刻',
+    tech_info: '初级政府',
     region_info: '首都王城',
     // 只能建在【首都王城】（四个王城特区，REGION 里 category.capital = true）。
     // 王城全存档永久限 1 座（见 region.js REGION_UPGRADE_GROUP.capital），所以市政厅天然只会有 1 座，
@@ -1145,7 +1145,7 @@ export const BUILDING = {
       return !!category.capital;
     },
     require_tech(tech) {
-      return tech.art_1;
+      return tech.gov_1;
     },
     cost: {
       mine: 20,

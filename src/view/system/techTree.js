@@ -711,7 +711,7 @@ export class TechTreeSystem {
       const costInfoApplied = this.getTechCostInfo(tech).applied;
       let costStrings = Object.entries(totalCost)
         .map(([key, val]) => `${get.translation(key) || key}: ${val}`)
-        .join('  ');
+        .join('\n'); // 竖着排：每行一种资源，起始列都对齐在“消耗：”右边
       if (Object.keys(totalCost).length === 0) costStrings = '无';
       if (costInfoApplied.length > 0) costStrings += `\n（成本修正：${costInfoApplied.map(a => a.label).join('、')}）`;
 
@@ -726,6 +726,7 @@ export class TechTreeSystem {
           fontSize: '14px',
           color: costColor,
           wordWrap: { width: textW - costLabel.width },
+          lineSpacing: 4,
           padding: textPad
         }
       );
