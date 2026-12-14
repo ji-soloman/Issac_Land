@@ -4,7 +4,7 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
 import { saveSystem } from '../../system/saveSystem.js';
 import { MILITARY } from '../../data/military.js';
-import { MILITARY_UNIT } from '../../data/military_unit.js';
+import { MILITARY_UNIT, getFinalStat, ADVANCED_STAT } from '../../data/military_unit.js';
 import { MILITARY_SKILL } from '../../data/military_skill.js';
 import { MILITARY_TRANSLATE } from '../../data/military_translate.js';
 import { MILITARY_TERM } from '../../data/military_term.js';
@@ -267,6 +267,18 @@ export class MilitaryUnitViewer {
       padding: { top: 4 },
     }).setOrigin(0.5);
 
+    // 名字右边显示当前等级（Lv.X，金色小字）；名字 + 等级作为一组整体居中
+    const lvText = this.scene.add.text(0, nameY, `Lv.${soldier.level ?? 1}`, {
+      fontSize: '13px',
+      color: '#ffd700',
+      fontStyle: 'bold',
+      padding: { top: 4 },
+    }).setOrigin(0, 0.5);
+    const nameGap = 6;
+    const groupW = nameText.width + nameGap + lvText.width;
+    nameText.setX(-groupW / 2 + nameText.width / 2);
+    lvText.setX(-groupW / 2 + nameText.width + nameGap);
+
     // 4. 图片区域
     const imageAreaHeight = cardHeight - nameBgHeight;
     const imageCenterY = -nameBgHeight / 2;
@@ -282,7 +294,7 @@ export class MilitaryUnitViewer {
       }).setOrigin(0.5);
     }
 
-    container.add([bg, border, imageObj, nameBg, nameText]);
+    container.add([bg, border, imageObj, nameBg, nameText, lvText]);
 
     // 5. 交互：点击打开详情页
     bg.setInteractive({ useHandCursor: true });
@@ -951,6 +963,7 @@ const DETAIL_BG = 0x12111e;
 const DETAIL_PANEL = 0x1e1d2e;
 const DETAIL_THEME = 0xffd700;
 
+// 信息页【基础属性】格子里固定显示的 6 项
 const STAT_KEYS = [
   'physical_attack',
   'spell_attack',
@@ -958,6 +971,26 @@ const STAT_KEYS = [
   'armor',
   'mana',
   'military_order',
+];
+
+// 【基础属性】右侧加号打开的「全部属性」面板：按这个顺序显示，
+// 兵组身上还有别的属性（以后新增的）会自动接在后面显示
+const ALL_STAT_KEYS = [
+  'physical_attack',
+  'spell_attack',
+  'physical_defense',   // 物理防御（没有就是 0）
+  'magic_defense',      // 魔法防御（没有就是 0）
+  'hp',
+  'armor',
+  'mana',
+  'military_order',
+  // 进阶属性：只有固定值，没有就是 0（见 military_unit.js 的 ADVANCED_STAT）
+  'trinity_attack',
+  'trinity_resist',
+  'element_attack',
+  'element_resist',
+  'acid_attack',
+  'acid_resist',
 ];
 
 class UnitDetailPage {
@@ -1168,7 +1201,8 @@ class UnitDetailPage {
   _buildTabBar(imgW, tabW, H) {
     const rx = this._w / 2 - tabW / 2;
     const tabs = this.unitData.fromArmy ? ['info', 'equip'] : ['info', 'equip', 'train'];
-    const labels = { info: '信息', equip: '装备', train: '训练' };
+    // 兵力表（己方拥有的兵组）里 equip 页签叫【培养】，兵种图鉴里还是叫【装备】
+    const labels = { info: '信息', equip: this.unitData.fromArmy ? '培养' : '装备', train: '训练' };
     const tabH = 76;
     const startY = -H / 2 + 120;   // 从120开始，避开右上角关闭按钮
 
@@ -1272,9 +1306,16 @@ class UnitDetailPage {
     }
 
     const nameOffsetX = t.type ? nameIconSize + 8 : 0;
-    c.add(this.scene.add.text(-W / 2 + nameOffsetX, y, unitName, {
+    const nameObj = this.scene.add.text(-W / 2 + nameOffsetX, y, unitName, {
       fontSize: '32px', color: '#2c1a00', fontStyle: 'bold', padding: { top: 4 },
-    }).setOrigin(0, 0));
+    }).setOrigin(0, 0);
+    c.add(nameObj);
+    // 兵力表（己方拥有的兵组）：名字右边显示当前等级；兵种图鉴没有具体兵组，不显示
+    if (this.unitData?.fromArmy) {
+      c.add(this.scene.add.text(nameObj.x + nameObj.width + 12, nameY, `Lv.${this.unitData.level ?? 1}`, {
+        fontSize: '20px', color: '#b8963e', fontStyle: 'bold', padding: { top: 4 },
+      }).setOrigin(0, 0.5));
+    }
     y += 46;
 
     // ── 分隔线 ───────────────────────────────────
@@ -1284,14 +1325,15 @@ class UnitDetailPage {
     divider(y); y += 14;
 
     // ── 基础属性 ─────────────────────────────────
+    // 格子里只显示固定的 6 项（STAT_KEYS）；标题行右侧的加号打开「全部属性」面板，
+    // 防御等其他属性（包括以后新增的）都在面板里看，不再挤占信息页的高度
+    const PLUS_R = 16;
     c.add(this._sectionTitle('基础属性', y));
+    this._addPlusButton(c, W / 2 - PLUS_R - 2, y + 12, () => this._showAllStatsPanel());
     y += 28;
 
-    const stats = t.basic_stats ?? {};
-    const extra = Object.keys(stats).filter(k => !STAT_KEYS.includes(k));
-    const allStatKeys = [...STAT_KEYS, ...extra];
     const ROW_H = 42;
-    const statRows = Math.ceil(allStatKeys.length / 2);
+    const statRows = Math.ceil(STAT_KEYS.length / 2);
     const statH = statRows * ROW_H + 8;   // 按实际行数计算，不占用固定比例
     this._buildStatArea(c, t, -W / 2, y, W, statH);
     y += statH + 14;
@@ -1310,6 +1352,11 @@ class UnitDetailPage {
     // ── 主动技能四宫格 ────────────────────────────
     // 无 type 的技能默认视为主动技能（initiative）
     c.add(this._sectionTitle('主动技能', y));
+    // 替换技能的加号：放在「主动技能」标题这一行的右侧，兵力表专属——图鉴（查看兵种模板，
+    // 没有具体兵组）没有"携带/更换技能"这个概念，不显示；哪怕一个主动技能都没装备也显示
+    if (this.unitData?.fromArmy) {
+      this._addPlusButton(c, W / 2 - PLUS_R - 2, y + 12, () => this._showSkillSwapPanel());
+    }
     y += 28;
 
     const actives = this._getSkillsByType('initiative').slice(0, 4);
@@ -1318,16 +1365,6 @@ class UnitDetailPage {
     const actualGridH = this._buildSkillGrid(c, actives, -W / 2, gridY, W, gridH);
     const gridBottomY = gridY + actualGridH;
     y = gridBottomY + 14;
-
-    // "+" 换将按钮：主动技能整个区域（四宫格）右下角，兵力表专属——图鉴（查看兵种
-    // 模板，没有具体兵组）没有"携带/更换技能"这个概念，不显示。所有已拥有的兵组
-    // 都会显示这个按钮，哪怕当前一个主动技能都没装备也一样（见 _addSkillSwapButton）。
-    // 按钮放在四宫格外侧下方而不是格子内部，避免和最后一格右下角的"已解锁"标签重叠。
-    if (this.unitData?.fromArmy) {
-      const R = 16;
-      this._addSkillSwapButton(c, W / 2 - R - 2, gridBottomY + R + 6);
-      y = gridBottomY + R * 2 + 12 + 14;
-    }
 
     // ── tag 标签技能（四宫格下方，第三类技能） ────────────────
     const tagSkills = this._getSkillsByType('tag');
@@ -1365,9 +1402,8 @@ class UnitDetailPage {
 
   // ── 属性区 ─────────────────────────────────────
   _buildStatArea(ct, t, x, y, w, h) {
-    const stats = t.basic_stats ?? {};
-    const extra = Object.keys(stats).filter(k => !STAT_KEYS.includes(k));
-    const all = [...STAT_KEYS, ...extra];
+    const stats = this._getDisplayStats();
+    const all = STAT_KEYS;
 
     const GAP = 8;    // 两框之间的间距
     const COL_W = (w - GAP) / 2;
@@ -1405,6 +1441,7 @@ class UnitDetailPage {
       const icEl = document.createElement('img');
       icEl.src = iconSrc;
       icEl.style.cssText = 'width:24px;height:24px;object-fit:contain;display:block;pointer-events:none;';
+      icEl.onerror = () => { icEl.style.visibility = 'hidden'; }; // 还没有图标素材的属性（如物理 / 魔法防御）不显示破图
       const domX = x + ix + 16;
       const domY = y + iy + ROW_H / 2;
       ct.add(ct.scene.add.dom(domX, domY, icEl).setDepth(DETAIL_DEPTH + 2));
@@ -1552,6 +1589,11 @@ class UnitDetailPage {
    * 只有兵力表（fromArmy，具体兵组）才会调用到这里，兵种图鉴不涉及。
    */
   _addSkillSwapButton(ct, x, y) {
+    this._addPlusButton(ct, x, y, () => this._showSkillSwapPanel());
+  }
+
+  /** 圆形金色"+"按钮（主动技能替换、全部属性面板共用），点击执行 onClick */
+  _addPlusButton(ct, x, y, onClick) {
     const R = 16;
     const circle = this.scene.add.circle(x, y, R, 0xb8963e, 0.95).setStrokeStyle(1.5, 0xf0e6cc, 0.9);
     const plus = this.scene.add.text(x, y, '+', {
@@ -1561,8 +1603,124 @@ class UnitDetailPage {
       .setInteractive({ useHandCursor: true });
     hit.on('pointerover', () => { circle.setScale(1.12); plus.setScale(1.12); });
     hit.on('pointerout', () => { circle.setScale(1); plus.setScale(1); });
-    hit.on('pointerdown', () => this._showSkillSwapPanel());
+    hit.on('pointerdown', () => onClick());
     ct.add([circle, plus, hit]);
+  }
+
+  /**
+   * 当前显示用的属性：兵力表（具体兵组）= 兵种基础属性 + 兵组自己的当前属性（后者优先）；
+   * 兵种图鉴 = 兵种基础属性。没写的属性按 0 显示。
+   */
+  _getDisplayStats() {
+    const base = this.template?.basic_stats ?? {};
+    if (this.unitData?.fromArmy) return { ...base, ...(this.unitData.current_stats ?? {}) };
+    return { ...base };
+  }
+
+  /**
+   * 「全部属性」面板：按 ALL_STAT_KEYS 的顺序显示兵组的全部属性（没写的按 0），
+   * 兵组身上还有其他属性（以后新增的）自动接在后面；每项下面附上 MILITARY_TERM 里的说明。
+   * 和技能替换面板一样直接挂在 Phaser 的 DOM 容器上（z-index 盖过页面上的 DOM 图标），
+   * 点右上角 × 或面板外的空白处关闭。
+   */
+  _showAllStatsPanel() {
+    this._closeAllStatsPanel();
+    const stats = this._getDisplayStats();
+    const keys = [...ALL_STAT_KEYS, ...Object.keys(stats).filter(k => !ALL_STAT_KEYS.includes(k))];
+
+    const domContainer = this.scene.sys.game.domContainer;
+    const overlayEl = document.createElement('div');
+    overlayEl.style.cssText = `
+      position:absolute; inset:0; width:100%; height:100%;
+      background:rgba(0,0,0,0.45);
+      display:flex; align-items:center; justify-content:center;
+      pointer-events:auto; z-index:999999;
+    `;
+    domContainer.appendChild(overlayEl);
+    // 拦截事件冒泡，避免点击穿透到下面的 Phaser 对象（原因见 _showSkillSwapPanel）
+    ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'wheel']
+      .forEach(type => overlayEl.addEventListener(type, (e) => e.stopPropagation()));
+    overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) this._closeAllStatsPanel(); });
+
+    const panelEl = document.createElement('div');
+    panelEl.style.cssText = `
+      width:520px; max-height:80%; overflow-y:auto; box-sizing:border-box; background:#faf5e6;
+      border:1px solid #c9a86a; border-radius:10px; padding:20px;
+      position:relative; font-family:sans-serif;
+      box-shadow:0 10px 30px rgba(0,0,0,0.35);
+    `;
+    overlayEl.appendChild(panelEl);
+
+    const closeBtn = document.createElement('div');
+    closeBtn.textContent = '×';
+    closeBtn.style.cssText = 'position:absolute;top:4px;right:14px;font-size:24px;font-weight:bold;color:#8a6a2e;cursor:pointer;line-height:1;user-select:none;';
+    closeBtn.addEventListener('click', () => this._closeAllStatsPanel());
+    panelEl.appendChild(closeBtn);
+
+    const title = document.createElement('div');
+    title.textContent = '全部属性';
+    title.style.cssText = 'font-size:18px;font-weight:bold;color:#2c1a00;text-align:center;margin-bottom:4px;';
+    panelEl.appendChild(title);
+
+    // 分成两组，标题样式和信息页的「◆ 基础属性 ◆」一致：
+    //   基础属性 —— 进阶属性以外的全部（含以后新增的普通属性）
+    //   进阶属性 —— ADVANCED_STAT 里的三元 / 元素 / 酸毒攻击和抗性
+    const groups = [
+      { title: '基础属性', keys: keys.filter(k => !ADVANCED_STAT[k]) },
+      { title: '进阶属性', keys: keys.filter(k => ADVANCED_STAT[k]) },
+    ];
+    for (const group of groups) {
+      if (group.keys.length === 0) continue;
+      const head = document.createElement('div');
+      head.textContent = `◆ ${group.title} ◆`;
+      head.style.cssText = 'font-size:15px;font-weight:bold;color:#b8963e;text-align:center;margin:10px 0 8px;';
+      panelEl.appendChild(head);
+
+      const grid = document.createElement('div');
+      grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;';
+      panelEl.appendChild(grid);
+      group.keys.forEach(key => grid.appendChild(this._buildStatCell(key, stats)));
+    }
+
+    this._allStatsPanel = { overlayEl };
+  }
+
+  /** 「全部属性」面板里的一格：图标 + 名称 + 最终数值，下面一行灰色说明（MILITARY_TERM） */
+  _buildStatCell(key, stats) {
+      const cell = document.createElement('div');
+      cell.style.cssText = 'background:#fffdf6;border:1px solid #d8c69a;border-radius:4px;padding:8px 10px;';
+
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:6px;';
+      const icon = document.createElement('img');
+      icon.src = `assets/military/ui/${key}.png`;
+      icon.style.cssText = 'width:22px;height:22px;object-fit:contain;flex:none;';
+      icon.onerror = () => { icon.style.display = 'none'; }; // 没有图标素材的属性只显示文字
+      const name = document.createElement('div');
+      name.textContent = MILITARY_TRANSLATE[key] ?? key;
+      name.style.cssText = 'font-size:14px;color:#8a6a2e;flex:1;';
+      const val = document.createElement('div');
+      // 最终数值（见 getFinalStat）；不是整数时保留两位小数
+      const finalVal = getFinalStat(stats, key);
+      val.textContent = Number.isInteger(finalVal) ? String(finalVal) : String(Math.round(finalVal * 100) / 100);
+      val.style.cssText = 'font-size:18px;font-weight:bold;color:#2c1a00;';
+      row.append(icon, name, val);
+      cell.appendChild(row);
+
+      const des = MILITARY_TERM[key]?.des;
+      if (des) {
+        const desEl = document.createElement('div');
+        desEl.textContent = des;
+        desEl.style.cssText = 'font-size:11px;color:#9a8a6a;margin-top:4px;line-height:1.4;';
+        cell.appendChild(desEl);
+      }
+      return cell;
+  }
+
+  _closeAllStatsPanel() {
+    if (!this._allStatsPanel) return;
+    this._allStatsPanel.overlayEl.remove();
+    this._allStatsPanel = null;
   }
 
   /**
@@ -1848,7 +2006,7 @@ class UnitDetailPage {
 
   // ── 装备 Tab ───────────────────────────────────
   _renderEquipTab() {
-    this._infoContainer.add(this.scene.add.text(0, 0, '装备', {
+    this._infoContainer.add(this.scene.add.text(0, 0, this.unitData?.fromArmy ? '培养' : '装备', {
       fontSize: '18px', color: '#555555', padding: { top: 4 },
     }).setOrigin(0.5));
   }
@@ -2429,6 +2587,7 @@ class UnitDetailPage {
   // ── 销毁 ───────────────────────────────────────
   destroy() {
     this._closeSkillSwapPanel();
+    this._closeAllStatsPanel();
     this._hideTip();
     this.scene.tweens.add({
       targets: [this.root, this.overlay],

@@ -1,5 +1,5 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
-import { MILITARY_UNIT } from '../../data/military_unit.js';
+import { MILITARY_UNIT, getFinalStat } from '../../data/military_unit.js';
 import { MILITARY_SKILL } from '../../data/military_skill.js';
 import { MILITARY_BUFF } from '../../data/military_buff.js';
 import { ITEM } from '../../data/item.js';
@@ -58,19 +58,56 @@ const FUNC_PANEL_W_RATIO = 0.23; // 功能栏宽度占比——行动栏占剩�
  * 只需要传实际用到的类型，缺失的类型视为0，不要求每次都把所有类型的 key 都写全。
  * 新增一种伤害类型（比如以后要加"神圣伤害"）只需要在这里加一条注册，
  * 求和（sumDamageComponents）、飘字颜色（_spawnDamageFloaters）、是否默认无视护甲
- * （dealDamage 里的 inferIgnoreArmor）都会自动识别，不需要再去各处手动加 if 分支。
+ * （dealDamage 里的 sumPierceDamage）、防御抵消（applyDefense）都会自动识别，不需要再去各处手动加 if 分支。
  *
  *   color       — 该类型伤害飘字的文字颜色（描边统一是黑色，见 _spawnDamageFloaters）
- *   ignoreArmor — 该类型伤害是否天然无视护甲：当一次 dealDamage 调用里所有>0的伤害类型
- *                 都是这种"天然无视护甲"的类型时，自动无视护甲抵消，不需要调用方每次
- *                 手动传 { ignoreArmor: true }；调用方显式传 options.ignoreArmor 时
- *                 以调用方为准（可以强制开启或关闭）。
+ *   ignoreArmor — 该类型伤害是否天然无视护甲（穿甲）：这种类型的伤害直接扣生命，不被护甲抵消；
+ *                 一次伤害里同时有穿甲和不穿甲的类型时，各自分开结算（不穿甲的先扣护甲，穿甲的直接扣生命）。
+ *                 调用方显式传 options.ignoreArmor 时以调用方为准：true = 这次所有类型都穿甲，
+ *                 false = 这次所有类型都先扣护甲。
+ *   defense     — （可选）抵消这种伤害的防御属性（兵组 stats 里的 key，没有就是 0；按 getFinalStat 取最终值）。
+ *   halveIf(target) — （可选）减完防御后，满足条件时这种伤害减半（按这次受击时目标的状态判断）。
+ *   extraPure   — （可选）这种伤害里【实际扣到生命】的部分 × extraPure，额外作为真实伤害扣生命（四舍五入）；
+ *                 被护甲挡掉的部分不算。混合伤害时护甲按 ARMOR_ORDER 的顺序依次抵挡（见 calcExtraPure）。
+ *   noPierce    — （可选）true = 这种伤害永远不能无视护甲（技能传 ignoreArmor:true 也不行），三元 / 元素 / 酸毒都是。
+ *   shield      — （可选）目标身上专门抵挡这种伤害的护盾字段，例如元素伤害的寒冰护甲（troop.elementArmor）：
+ *                 减完抗性、判断完减半之后，先用这个护盾抵消，抵消多少就消耗多少，剩下的再算百分比增减伤。
+ *                 元素：((元素攻击 - 元素抗性) × 有护盾减半 - 寒冰护甲) × 其他百分比增减伤
+ *
+ * "一次攻击"（普通攻击、技能描述里的"攻击目标"）同时造成 物理 + 魔法 + 三元 + 元素 + 酸毒 五种伤害，
+ * 数值分别是攻击方的 物理攻击 / 魔法攻击 / 三元攻击 / 元素攻击 / 酸毒攻击（见 Player.attackComponents）。
+ * 进阶属性只有固定值，没有就是 0，这时对应的伤害也是 0、不显示跳字。
+ *
+ * 伤害结算顺序（见 Player.dealDamage）：
+ *   1. 防御：每种有 defense 的伤害先减去目标对应的防御 / 抗性，最低为 0
+ *        物理 = 物理攻击 - 物理防御 + 额外物理伤害（技能传进来的 physical 已经包含攻击和额外伤害）
+ *        魔法 = 魔法攻击 - 魔法防御 + 额外魔法伤害
+ *        三元 / 元素 / 酸毒 同理减去对应抗性；减完后再按 halveIf 判断要不要减半
+ *        （三元：目标没有护盾时减半；元素：目标有护盾时减半；普通护甲和寒冰护甲都算护盾）
+ *      元素伤害接着先被目标的寒冰护甲抵消（DAMAGE_TYPE.shield，见上）
+ *   2. 百分比增减伤：onBeforeDamage 钩子里各 buff 乘算（见 military_buff.js）
+ *   3. 取整后，非真实伤害（物理 + 魔法）先扣护甲，剩下的扣生命
+ *   4. 酸毒：只有实际扣到生命的那部分酸毒伤害，额外追加 10% 的真实伤害（打在护甲上的不算）
+ *   5. 真实伤害（pure）默认穿甲，直接扣生命
  */
 const DAMAGE_TYPE = {
-  physical: { color: '#ff4444', ignoreArmor: false }, // 物理伤害：红色
-  magic:    { color: '#99e6ff', ignoreArmor: false }, // 魔法伤害：淡蓝色
+  physical: { color: '#ff4444', ignoreArmor: false, defense: 'physical_defense' }, // 物理伤害：红色，物理防御抵消
+  magic:    { color: '#99e6ff', ignoreArmor: false, defense: 'magic_defense' },    // 魔法伤害：淡蓝色，魔法防御抵消
   pure:     { color: '#ffffff', ignoreArmor: true },  // 真实伤害：白色（黑边），无视护甲——烧伤/冻伤等特殊结算用
+  // 三元伤害（光暗类）：紫色；三元抗性抵消；目标没有护盾时减半
+  trinity:  { color: '#b366ff', ignoreArmor: false, noPierce: true, defense: 'trinity_resist', halveIf: (t) => !hasAnyShield(t) },
+  // 元素伤害（自然属性类）：橙色；元素抗性抵消；目标有护盾时减半
+  // 寒冰护甲（troop.elementArmor）是只挡元素伤害的护盾，见 shield 说明
+  element:  { color: '#ff9933', ignoreArmor: false, noPierce: true, defense: 'element_resist', halveIf: (t) => hasAnyShield(t), shield: 'elementArmor' },
+  // 酸毒伤害：绿色；酸毒抗性抵消；实际扣到生命的部分额外追加 10% 真实伤害（流血），打在护甲上的不算
+  acid:     { color: '#33cc55', ignoreArmor: false, noPierce: true, defense: 'acid_resist', extraPure: 0.1 },
 };
+
+/** 目标身上有没有护盾：普通护甲或寒冰护甲（元素专用护盾）任意一个 > 0 都算 */
+function hasAnyShield(t) {
+  return (t?.currentArmor ?? 0) > 0 || (t?.elementArmor ?? 0) > 0;
+}
+
 
 /**
  * 计算一份伤害拆分的总伤害——只累加 DAMAGE_TYPE 里注册过的类型字段，
@@ -99,6 +136,93 @@ function inferIgnoreArmor(components) {
   const activeKeys = Object.keys(DAMAGE_TYPE).filter(key => (components[key] ?? 0) > 0);
   if (activeKeys.length === 0) return false;
   return activeKeys.every(key => DAMAGE_TYPE[key].ignoreArmor);
+}
+
+/**
+ * 一份伤害拆分里穿甲部分的总和（DAMAGE_TYPE 里 ignoreArmor:true 的类型，如真实伤害）。
+ * @param {Record<string, number>} [components]
+ * @returns {number}
+ */
+function sumPierceDamage(components, forceAll = false) {
+  if (!components) return 0;
+  let total = 0;
+  for (const [key, meta] of Object.entries(DAMAGE_TYPE)) {
+    if (meta.noPierce) continue; // 进阶伤害（三元 / 元素 / 酸毒）永远不能无视护甲
+    if (forceAll || meta.ignoreArmor) total += Math.max(0, components[key] ?? 0);
+  }
+  return total;
+}
+
+/**
+ * 专用护盾抵消（如寒冰护甲只挡元素伤害）：在减完抗性、判断完减半之后调用。
+ * 只计算抵消量并返回扣完之后的伤害拆分，不修改目标——真正消耗护盾要等确认这次攻击命中之后。
+ * @returns {{ components: Record<string, number>, absorbed: Array<{ key: string, field: string, amount: number }> }}
+ */
+function calcShieldAbsorb(components, target) {
+  if (!components) return { components, absorbed: [] };
+  const result = { ...components };
+  const absorbed = [];
+  for (const [key, meta] of Object.entries(DAMAGE_TYPE)) {
+    if (!meta.shield) continue;
+    const v = Math.max(0, Math.round(result[key] ?? 0));
+    const have = Math.max(0, target?.[meta.shield] ?? 0);
+    if (v <= 0 || have <= 0) continue;
+    const amount = Math.min(have, v);
+    result[key] = v - amount;
+    absorbed.push({ key, field: meta.shield, amount });
+  }
+  return { components: result, absorbed };
+}
+
+/**
+ * 防御结算：每种有 defense 的伤害减去目标对应的防御属性（目标 stats 里没有就是 0），最低为 0。
+ * 没有这种伤害（0 或没传）的类型不处理。返回新的伤害拆分，不修改传入的对象。
+ * @param {Record<string, number>} [components]
+ * @param {Player} target
+ * @returns {Record<string, number>}
+ */
+function applyDefense(components, target) {
+  if (!components) return components;
+  const result = { ...components };
+  for (const [key, meta] of Object.entries(DAMAGE_TYPE)) {
+    if (!meta.defense) continue;
+    const v = result[key] ?? 0;
+    if (v <= 0) continue;
+    const def = getFinalStat(target?.stats, meta.defense);
+    let dmg = Math.max(0, v - def);
+    // （攻 - 防）之后再判断要不要减半（三元 / 元素，按这次受击时目标有没有护盾）
+    if (dmg > 0 && typeof meta.halveIf === 'function' && meta.halveIf(target)) dmg /= 2;
+    result[key] = dmg;
+  }
+  return result;
+}
+
+/** 混合伤害时护甲依次抵挡的顺序：先挡物理，再魔法、三元、元素，最后酸毒 */
+const ARMOR_ORDER = ['physical', 'magic', 'trinity', 'element', 'acid'];
+
+/**
+ * 额外真实伤害（如酸毒的流血）：只按这种伤害【实际扣到生命】的部分计算，打在护甲上的不算。
+ * 这一击被护甲挡掉的总量按 ARMOR_ORDER 的顺序依次分给各种伤害（前面的类型先被挡），
+ * 某种伤害没被挡掉的部分就是它扣到生命的部分；额外真实伤害 = 扣到生命的部分 × extraPure，四舍五入。
+ * 这一击里穿甲的类型（真实伤害，或技能无视护甲时的物理 / 魔法）不参与护甲分配。
+ * @param {Record<string, number>} components - 已经取整过的伤害拆分
+ * @param {number} armorAbsorbed - 这一击被护甲挡掉的总量
+ * @param {(key: string) => boolean} isPierced - 某种伤害这一击是否穿甲
+ * @returns {number} 要追加的真实伤害
+ */
+function calcExtraPure(components, armorAbsorbed, isPierced) {
+  let left = Math.max(0, armorAbsorbed);
+  let extra = 0;
+  for (const key of ARMOR_ORDER) {
+    const v = components?.[key] ?? 0;
+    if (v <= 0 || isPierced(key)) continue;
+    const blocked = Math.min(left, v);
+    left -= blocked;
+    const toHp = v - blocked;
+    const rate = DAMAGE_TYPE[key]?.extraPure;
+    if (rate && toHp > 0) extra += Math.round(toHp * rate);
+  }
+  return extra;
 }
 
 // 说明：异常状态的实际效果都不在这里硬编码，而是由 military_buff.js 里各 buff 的 trigger 在对应时机处理：
@@ -349,6 +473,7 @@ export class BattleSystem {
       currentHp:  stats.hp ?? 0,
       maxArmor:   stats.armor ?? 0,     // 护甲上限（即兵种自带的 armor 数值）
       currentArmor: stats.armor ?? 0,   // 当前护甲值，优先于生命值被扣除，未来可由技能恢复但不超过上限
+      elementArmor: 0,                  // 寒冰护甲：只抵挡元素伤害的护盾（寒冰盾施加），见 DAMAGE_TYPE.element.shield
       maxMana:    stats.mana ?? 0,      // 魔力上限（兵种自带的 mana 数值），供技能 cost 消耗判定
       currentMana: stats.mana ?? 0,     // 当前魔力值
       // buff 状态表：{ [buffKey]: 剩余轮次数 }，key 对应 MILITARY_BUFF。
@@ -1150,13 +1275,42 @@ export class BattleSystem {
     const { buffRow, troop } = record;
     buffRow.removeAll(true);
 
+    // 寒冰护甲（元素专用护盾）也作为一个图标排在 buff 行最前面：青色方块 + ❄，
+    // 左下角显示剩余数值（敌方兵组不显示具体数值，和护甲条规则一致）
+    const ICE = '__ice_armor__';
     const keys = Object.keys(troop.buffs ?? {}).filter(k => (troop.buffs[k] ?? 0) > 0);
+    if ((troop.elementArmor ?? 0) > 0) keys.unshift(ICE);
     if (keys.length === 0) return;
 
     const ICON = 18, GAP = 4, ROW_H = ICON + GAP + 5;
     const perRow = Math.max(1, Math.floor((SLOT_W + GAP) / (ICON + GAP)));
 
     keys.forEach((key, i) => {
+      if (key === ICE) {
+        const row0 = Math.floor(i / perRow), col0 = i % perRow;
+        const rc = Math.min(perRow, keys.length - row0 * perRow);
+        const rw = rc * ICON + (rc - 1) * GAP;
+        const ic = this.scene.add.container(-rw / 2 + ICON / 2 + col0 * (ICON + GAP), row0 * ROW_H);
+        ic.add(this.scene.add.rectangle(0, 0, ICON, ICON, 0x1d5a78, 0.95).setStrokeStyle(1, 0x9fe8ff, 1));
+        ic.add(this.scene.add.text(0, 0, '❄', {
+          fontSize: '12px', color: '#d8f6ff', padding: { top: 2 }, resolution: 2,
+        }).setOrigin(0.5));
+        const amount = Math.max(0, Math.round(troop.elementArmor ?? 0));
+        if (record.canRevealStats) {
+          ic.add(this.scene.add.text(-ICON / 2, ICON / 2, `${amount}`, {
+            fontSize: '10px', color: '#ffffff', fontStyle: 'bold', padding: { top: 2 },
+            stroke: '#000000', strokeThickness: 2, resolution: 2,
+          }).setOrigin(0, 1));
+        }
+        const hz = this.scene.add.rectangle(0, 0, ICON, ICON, 0, 0).setInteractive({ useHandCursor: true });
+        const tipDes = `只抵挡元素伤害的护盾，受到元素伤害时先抵消，抵消多少就消耗多少${record.canRevealStats ? `（剩余${amount}）` : ''}`;
+        hz.on('pointerover', (ptr) => this._showActionTip('寒冰护甲', tipDes, ptr));
+        hz.on('pointermove', (ptr) => this._moveActionTip(ptr));
+        hz.on('pointerout', () => this._hideActionTip());
+        ic.add(hz);
+        buffRow.add(ic);
+        return;
+      }
       const row = Math.floor(i / perRow);
       const col = i % perRow;
       const rowCount = Math.min(perRow, keys.length - row * perRow);
@@ -3296,18 +3450,24 @@ export class BattleSystem {
   _applyDamage(target, dmg, options = {}) {
     const { ignoreArmor = false } = options;
     const record = this._troopRecordMap.get(target.instanceId);
-    let remaining = dmg;
+    // pierce：其中穿甲（不被护甲抵消）的部分，例如真实伤害；ignoreArmor 为 true 时全部穿甲
+    const pierce = ignoreArmor ? dmg : Math.min(dmg, Math.max(0, options.pierce ?? 0));
+    let remaining = dmg - pierce;
+    let armorAbsorbed = 0; // 这一击被护甲挡掉的量（返回给 dealDamage，酸毒流血要用）
 
-    // 优先扣除护甲（除非技能声明无视护盾）
-    if (!ignoreArmor) {
+    // 非穿甲部分优先扣除护甲
+    if (remaining > 0) {
       const armor = Math.max(0, target.currentArmor ?? 0);
       if (armor > 0) {
         const absorbed = Math.min(armor, remaining);
         target.currentArmor = armor - absorbed;
         remaining -= absorbed;
+        armorAbsorbed = absorbed;
         this._updateArmorBar(record);
       }
     }
+    // 穿甲部分直接计入扣血
+    remaining += pierce;
 
     // 剩余伤害再扣血量
     if (remaining > 0) {
@@ -3336,6 +3496,7 @@ export class BattleSystem {
       }
       if (!deathCtx.prevented && target.currentHp <= 0) target._deathPending = true;
     }
+    return { armorAbsorbed };
   }
 
   /**
@@ -3557,6 +3718,13 @@ class Player {
     }
   }
 
+  /**
+   * 取自己某个属性的最终数值（见 military_unit.js 的 getFinalStat）。
+   */
+  getStat(key) {
+    return getFinalStat(this.stats, key);
+  }
+
   /** setStation 的简便写法：把目标移动到队伍最前面（站位下标0） */
   moveToFront(target) {
     this.setStation(target, 0);
@@ -3581,6 +3749,15 @@ class Player {
   dealDamage(target, components, options = {}) {
     if (!this.battle || !target) return { hit: false, total: 0, components: components ?? {} };
 
+    // 第 1 步：防御。每种伤害先减去目标对应的防御属性（DAMAGE_TYPE.defense，没有就是 0），最低为 0；
+    // 之后才是百分比增减伤（下面的 onBeforeDamage 钩子），即 (攻击 - 防御 + 额外伤害) × 百分比
+    components = applyDefense(components, target);
+
+    // 第 1.5 步：专用护盾（寒冰护甲只挡元素伤害）先抵消，剩下的再算百分比增减伤。
+    // 这里只算抵消量，确认攻击没有被取消之后才真正消耗
+    const shieldCalc = calcShieldAbsorb(components, target);
+    components = shieldCalc.components;
+
     // 命中判定/伤害修正钩子：伤害真正结算前，广播给场上所有 buff 一个介入机会——
     // 一是可以把 ctx.cancelled 置为 true 来"打断"这次攻击（例如未来的闪避效果）；
     // 二是可以整体重新赋值 ctx.components 为一份新的伤害拆分来"修改"这次伤害
@@ -3600,6 +3777,14 @@ class Player {
 
     components = hookCtx.components ?? components;
 
+    // 攻击确认命中：消耗专用护盾（寒冰护甲）
+    let shieldAbsorbed = 0;
+    for (const a of shieldCalc.absorbed) {
+      target[a.field] = Math.max(0, (target[a.field] ?? 0) - a.amount);
+      shieldAbsorbed += a.amount;
+    }
+    if (shieldAbsorbed > 0) this.battle._updateBuffIcons(this.battle._troopRecordMap.get(target.instanceId));
+
     // 多个增伤/减伤类 buff 是"乘算"叠加的：基础伤害*(1+n%)*(1+m%)*(1-x%)*(1-y%)...——
     // 每个 buff 的 trigger（见 military_buff.js 的 onBeforeDamage 说明）只管在当前值
     // 基础上再乘自己的系数，不做任何中途取整；广播完所有 buff 之后，这里统一对每个
@@ -3613,11 +3798,30 @@ class Player {
     components = roundedComponents;
 
     const total = sumDamageComponents(components);
-    this.battle._recordActionDamage(this, target, total);
-    const ignoreArmor = options.ignoreArmor ?? inferIgnoreArmor(components);
-    this.battle._applyDamage(target, total, { ...options, ignoreArmor });
-    this.battle._spawnDamageFloaters(target, components);
-    return { hit: true, total, components };
+    // 穿甲部分：真实伤害（DAMAGE_TYPE.ignoreArmor）直接扣生命；其余先扣护甲。
+    // 调用方显式传 ignoreArmor 时：true = 除进阶伤害（noPierce）以外全部穿甲，false = 全部先扣护甲
+    const pierce = options.ignoreArmor === false ? 0 : sumPierceDamage(components, options.ignoreArmor === true);
+    const { armorAbsorbed } = this.battle._applyDamage(target, total, { ...options, ignoreArmor: pierce >= total && total > 0, pierce });
+
+    // 酸毒等：只有实际扣到生命的部分才额外追加真实伤害（打在护甲上的不算），穿甲直接扣生命
+    // 这一击里哪些类型穿甲：和上面的 pierce 判定一致（进阶伤害永远不穿甲）
+    const isPierced = (key) => {
+      const meta = DAMAGE_TYPE[key];
+      if (!meta || meta.noPierce || options.ignoreArmor === false) return false;
+      return options.ignoreArmor === true || !!meta.ignoreArmor;
+    };
+    const extraPure = calcExtraPure(components, armorAbsorbed, isPierced);
+    if (extraPure > 0) this.battle._applyDamage(target, extraPure, { ignoreArmor: true });
+
+    // 被寒冰护甲抵消的部分也算这次造成的伤害（和普通护甲一样），飘字 / 战斗记录里照常显示；
+    // 酸毒追加的真实伤害并进 pure 一起显示
+    const shownComponents = { ...components };
+    for (const a of shieldCalc.absorbed) shownComponents[a.key] = (shownComponents[a.key] ?? 0) + a.amount;
+    if (extraPure > 0) shownComponents.pure = (shownComponents.pure ?? 0) + extraPure;
+    const shownTotal = total + shieldAbsorbed + extraPure;
+    this.battle._recordActionDamage(this, target, shownTotal);
+    this.battle._spawnDamageFloaters(target, shownComponents);
+    return { hit: true, total: shownTotal, components: shownComponents };
   }
 
   /** 追加一条战斗记录 */
@@ -3643,6 +3847,20 @@ class Player {
     const record = this.battle._troopRecordMap.get(target.instanceId);
     this.battle._animateArmorGain(record, oldArmor, target.currentArmor);
     this.battle._spawnGainFloater(target, amount, '#3399ff'); // 蓝色 "+n"，和护甲条同色
+    return amount;
+  }
+
+  /**
+   * 给目标增加寒冰护甲（只抵挡元素伤害的护盾，没有上限，可以叠加），刷新 buff 行的寒冰护甲图标，
+   * 头顶飘一条青色"+n"。供寒冰盾等技能使用。
+   * @returns {number} 实际增加的数值
+   */
+  grantElementArmor(target, amount) {
+    if (!this.battle || !target || !(amount > 0)) return 0;
+    target.elementArmor = (target.elementArmor ?? 0) + amount;
+    const record = this.battle._troopRecordMap.get(target.instanceId);
+    this.battle._updateBuffIcons(record);
+    this.battle._spawnGainFloater(target, amount, '#9fe8ff');
     return amount;
   }
 
@@ -3843,13 +4061,24 @@ class Player {
   // ─────────────────────────────────────────────
 
   /**
-   * 普通攻击：伤害 = 物理攻击 + 魔法攻击，内部直接调用 dealDamage 完成结算。
+   * "一次攻击"的伤害拆分：物理攻击 + 魔法攻击 + 三元攻击 + 元素攻击 + 酸毒攻击，五种伤害同时造成。
+   * 普通攻击和技能描述里的"攻击目标"都用这一份（military_skill.js 的 attackDmg 也是调这里）。
+   * 进阶攻击没有就是 0，对应的伤害为 0、不显示跳字。
    */
-  attack(target) {
-    const components = {
-      physical: Math.max(0, Math.round(this.stats?.physical_attack ?? 0)),
-      magic:    Math.max(0, Math.round(this.stats?.spell_attack ?? 0)),
+  attackComponents() {
+    const v = (key) => Math.max(0, Math.round(this.getStat(key)));
+    return {
+      physical: v('physical_attack'),
+      magic:    v('spell_attack'),
+      trinity:  v('trinity_attack'),
+      element:  v('element_attack'),
+      acid:     v('acid_attack'),
     };
+  }
+
+  /** 普通攻击：一次攻击（见 attackComponents），内部直接调用 dealDamage 完成结算。 */
+  attack(target) {
+    const components = this.attackComponents();
     this.dealDamage(target, components);
     return components;
   }

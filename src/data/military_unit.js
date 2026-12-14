@@ -276,3 +276,23 @@ export const MILITARY_UNIT = {
     },
   },
 };
+
+// ═══════════════════════════════════════════════════
+// 进阶属性（三元 / 元素 / 酸毒 的攻击和抗性）
+// ═══════════════════════════════════════════════════
+// 进阶属性只有固定值（存在兵组 stats 里，部分武器、升级会提供），没有就是 0，
+// 不再由基础攻防换算。这张表只用来标记哪些属性属于"进阶属性"（例如兵组详情页的分组显示）。
+// 战斗、界面里要用最终数值时统一调用 getFinalStat(stats, key)，以后要加别的加成也只改那里。
+export const ADVANCED_STAT = {
+  trinity_attack: { name: '三元攻击' },
+  trinity_resist: { name: '三元抗性' },
+  element_attack: { name: '元素攻击' },
+  element_resist: { name: '元素抗性' },
+  acid_attack: { name: '酸毒攻击' },
+  acid_resist: { name: '酸毒抗性' },
+};
+
+/** 取某个属性的最终数值：直接读 stats[key]，没有就是 0（进阶属性也只有固定值） */
+export function getFinalStat(stats, key) {
+  return Number(stats?.[key]) || 0;
+}

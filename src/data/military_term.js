@@ -11,9 +11,45 @@ export const MILITARY_TERM = {
   armor: {
     des: '可以抵消部分伤害，优先于生命数值判定'
   },
+  physical_defense: {
+    des: '减少受到的物理伤害'
+  },
+  magic_defense: {
+    des: '减少受到的魔法伤害'
+  },
+  trinity_attack: {
+    des: '光暗类伤害，对没有护甲的目标造成的伤害减半'
+  },
+  trinity_resist: {
+    des: '对三元攻击的抗性'
+  },
+  element_attack: {
+    des: '自然属性类伤害，对有护甲的目标造成的伤害减半'
+  },
+  element_resist: {
+    des: '对元素攻击的抗性'
+  },
+  acid_attack: {
+    des: '酸毒类伤害，造成伤害后额外对目标造成10%的真实伤害'
+  },
+  acid_resist: {
+    des: '对酸毒攻击的抗性'
+  },
+  dam_trinity: {
+    name: '三元伤害',
+    des: '先减去目标的三元抗性，对没有护甲的目标造成的伤害减半'
+  },
+  dam_element: {
+    name: '元素伤害',
+    des: '先减去目标的元素抗性，对有护甲的目标造成的伤害减半'
+  },
+  dam_acid: {
+    name: '酸毒伤害',
+    des: '先减去目标的酸毒抗性，造成伤害后额外对目标造成10%的真实伤害'
+  },
   armor_1: {
     name: '寒冰护甲',
-    des: '特殊的护甲，受到火焰伤害时令该伤害额外增加25%，受到其他伤害时令该伤害减少25%'
+    des: '只抵挡元素伤害的护盾，受到元素伤害时先抵消，抵消多少就消耗多少'
   },
   mana: {
     des: '消耗以使用大部分技能'

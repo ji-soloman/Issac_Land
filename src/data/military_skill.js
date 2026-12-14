@@ -1,9 +1,14 @@
 // ── 技能公共工具 ─────────────────────────────────────────────
-// "攻击"= 一次普通攻击的伤害公式（物理攻击 + 魔法攻击），和 battleSystem 的 Player.attack 一致
+// "攻击"= 一次攻击的伤害：物理攻击 + 魔法攻击 + 三元攻击 + 元素攻击 + 酸毒攻击，五种同时造成，
+// 和普通攻击完全一致（battleSystem 的 Player.attackComponents）。返回的是新对象，技能可以在上面再加额外伤害
 function attackDmg(player) {
+  if (typeof player?.attackComponents === 'function') return player.attackComponents();
   return {
-    physical: Math.round(player.stats?.physical_attack ?? 0),
-    magic: Math.round(player.stats?.spell_attack ?? 0),
+    physical: Math.round(player?.stats?.physical_attack ?? 0),
+    magic: Math.round(player?.stats?.spell_attack ?? 0),
+    trinity: Math.round(player?.stats?.trinity_attack ?? 0),
+    element: Math.round(player?.stats?.element_attack ?? 0),
+    acid: Math.round(player?.stats?.acid_attack ?? 0),
   };
 }
 // "武器等级""防具等级"：读取 equipments.weapon / equipments.armor 的等级，
@@ -133,10 +138,12 @@ export const MILITARY_SKILL = {
     effect: 12, // 复合技能（无视护盾+溅射），收益比普通技能更高
     term: {
       buff: [2],
-      dam_4: true,
+      dam_3: true, // 溅射伤害（之前误写成了 dam_4 折返伤害）
     },
     /**
      * "选择任意目标 + 无视护盾 + 按站位溅射相邻单位 + 施加诅咒"的复合技能。
+     * - "瞬移到目标身后"：表现为可以选择任意存活敌方作为目标（不受站位限制），
+     *   施法者自己的站位不变
      * - 目标不受限制，可选任意存活敌方（不像普通攻击限定顺位最大者）
      * - 对主目标：“一次无视护盾的攻击”= 一次完整的普通攻击伤害（物理攻击+魔法攻击），
      *   “额外造成4×魔法攻击的魔法伤害”= 在这次攻击基础上再叠加的部分（不是取代基础伤害）
@@ -151,11 +158,10 @@ export const MILITARY_SKILL = {
       const physAtk = player.stats?.physical_attack ?? 0;
       const magicAtk = player.stats?.spell_attack ?? 0;
 
-      // 主目标：“一次攻击”（物理攻击+魔法攻击，等同普通攻击）+ 额外4×魔法攻击，均无视护盾
-      const mainDmg = {
-        physical: Math.round(physAtk),
-        magic: Math.round(magicAtk), // 基础攻击的魔法部分 + 额外4倍
-      };
+      // 主目标：一次攻击（物理 + 魔法 + 三元 + 元素 + 酸毒，等同普通攻击）+ 额外 4×魔法攻击的魔法伤害，
+      // 作为同一击结算、无视护甲（三元 / 元素 / 酸毒属于进阶伤害，仍然要先扣护甲）
+      const mainDmg = attackDmg(player);
+      mainDmg.magic += Math.round(magicAtk * 4);
       const mainResult = player.dealDamage(target, mainDmg, { ignoreArmor: true });
 
       // 必须先成功命中第一目标，才会触发后续的诅咒和溅射——如果因为任何原因
@@ -335,10 +341,7 @@ export const MILITARY_SKILL = {
      */
     skill(player, targets) {
       if (!targets || targets.length === 0) return { physical: 0, magic: 0 };
-      const dmg = {
-        physical: Math.round(player.stats?.physical_attack ?? 0),
-        magic: Math.round(player.stats?.spell_attack ?? 0),
-      };
+      const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
 
       targets.forEach(t => player.dealDamage(t, dmg));
 
@@ -374,6 +377,7 @@ export const MILITARY_SKILL = {
     name: '寒冰盾',
     type: 'initiative',
     des: '对己方任意目标使用，增加10×目标单位等级的寒冰护甲',
+    term: { armor_1: true },
     level: 1,
     cost: { mana: 1 },
     effect: 4,
@@ -396,9 +400,10 @@ export const MILITARY_SKILL = {
     skill(player, targets) {
       const target = targets[0];
       if (!target) return { physical: 0, magic: 0 };
+      // 寒冰护甲：只抵挡元素伤害的护盾（不是普通护甲），见 battleSystem.js 的 DAMAGE_TYPE.element.shield
       const bonus = 10 * (target.level ?? 1);
-      player.grantArmor(target, bonus);
-      player.log(`${player.displayName}为${target.displayName}施加了寒冰护甲，护甲增加${bonus}点`);
+      player.grantElementArmor(target, bonus);
+      player.log(`${player.displayName}为${target.displayName}施加了寒冰护甲，寒冰护甲增加${bonus}点`);
       return { physical: 0, magic: 0 }; // 没有造成伤害
     },
   },
@@ -419,10 +424,8 @@ export const MILITARY_SKILL = {
       const physAtk = player.stats?.physical_attack ?? 0;
       const magicAtk = player.stats?.spell_attack ?? 0;
 
-      const dmg = {
-        physical: Math.round(physAtk + magicAtk * 2),
-        magic: Math.round(magicAtk),
-      };
+      const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
+      dmg.physical += Math.round(magicAtk * 2);
       player.dealDamage(target, dmg);
       return dmg;
     },
@@ -480,10 +483,8 @@ export const MILITARY_SKILL = {
     skill(player, targets) {
       const target = targets[0];
       if (!target) return { physical: 0, magic: 0 };
-      const dmg = {
-        physical: Math.round((player.stats?.physical_attack ?? 0) + 3),
-        magic: Math.round(player.stats?.spell_attack ?? 0),
-      };
+      const dmg = attackDmg(player); // 一次攻击；三元 / 元素 / 酸毒属于进阶伤害，不能无视护甲
+      dmg.physical += 3;
       player.dealDamage(target, dmg, { ignoreArmor: true });
       return dmg;
     },
@@ -526,10 +527,9 @@ export const MILITARY_SKILL = {
     },
     skill(player, targets) {
       if (!targets || targets.length === 0) return { physical: 0, magic: 0 };
-      const dmg = {
-        physical: Math.round((player.stats?.physical_attack ?? 0) + 6),
-        magic: Math.round((player.stats?.spell_attack ?? 0) + 6),
-      };
+      const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
+      dmg.physical += 6;
+      dmg.magic += 6;
       targets.forEach(t => player.dealDamage(t, dmg));
       return dmg;
     },
@@ -590,10 +590,8 @@ export const MILITARY_SKILL = {
     skill(player, targets) {
       if (!targets || targets.length === 0) return { physical: 0, magic: 0 };
 
-      const dmg = {
-        physical: Math.round((player.stats?.physical_attack ?? 0) + 15 * weaponLevel(player)),
-        magic: Math.round(player.stats?.spell_attack ?? 0),
-      };
+      const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
+      dmg.physical += 15 * weaponLevel(player);
 
       targets.forEach(target => {
         player.dealDamage(target, dmg);
