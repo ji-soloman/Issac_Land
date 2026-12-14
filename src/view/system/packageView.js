@@ -1,5 +1,5 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
-import { ITEM } from '../../data/item.js';
+import { ITEM, ITEM_CATEGORY, getItemPropertyLines } from '../../data/item.js';
 import { game } from '../../system/function.js';
 import { get } from '../../system/i18n.js';
 import { saveSystem } from '../../system/saveSystem.js';
@@ -19,6 +19,10 @@ const TEXT_SUB      = '#8a6a2a';  // 次要文字
 const BTN_BLUE      = 0x2b4878;   // 主按钮（深蓝）
 const BTN_BLUE_EDGE = 0x1a2d50;
 const BTN_OFF       = 0xa8a090;   // 次按钮（灰）
+// 右侧分类页签（配色和副本商店 dungeonShopView.js 的分类页签一致）
+const TAB_ON        = 0xe6c77a;   // 选中的分类页签（金米色）
+const TAB_OFF       = 0x2b4878;   // 未选中的分类页签（深蓝）
+const TAB_HOVER     = 0x3a5c94;
 
 /**
  * PackageSystem — 仓库（点击底部栏「仓库」打开）
@@ -32,6 +36,8 @@ const BTN_OFF       = 0xa8a090;   // 次按钮（灰）
  * （不含下方名称文字）显示 pointer 手型，点击弹出使用窗口——拉条选择使用数量
  * （最左 1 个，拖到最右 = 全部），确认后扣除道具并按 ITEM[id].use 获得对应资源。
  *
+ * 右侧竖排一列分类页签（「全部」+ 当前有物品的 ITEM_CATEGORY 分类，配色同副本商店），点击切换分类。
+ *
  * 和 InfoSystem 保持同样的接口：构造即打开，close() 播放收起动画后关闭，destroy() 清理显示对象。
  */
 export class PackageSystem {
@@ -39,6 +45,7 @@ export class PackageSystem {
     this.scene = scene;
     this.saveData = saveData;
     this._destroyed = false;
+    this.tab = 'all';   // 当前分类页签：'all' 或 ITEM_CATEGORY 的 key（重建面板时保留）
     this._loadAndCreate();
   }
 
@@ -50,6 +57,23 @@ export class PackageSystem {
       .map(id => ({ id, def: ITEM[id], count: Math.max(0, Number(bag[id]) || 0) }))
       .filter(e => isGm || e.count > 0)
       .sort((a, b) => Number(a.id) - Number(b.id));
+  }
+
+  /** 右侧页签列表：「全部」+ 当前有物品的分类（按 ITEM_CATEGORY.order 排序）；没写 category 的物品只出现在「全部」里 */
+  _getTabs(entries) {
+    const used = new Set(entries.map(e => e.def?.category).filter(Boolean));
+    const cats = Object.entries(ITEM_CATEGORY)
+      .filter(([key]) => used.has(key))
+      .sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0))
+      .map(([key, def]) => ({ key, name: def.name }));
+    return [{ key: 'all', name: '全部' }, ...cats];
+  }
+
+  /** 切换分类页签：重建面板并回到顶部 */
+  _switchTab(key) {
+    if (key === this.tab) return;
+    this.tab = key;
+    this._rebuild({ resetScroll: true });
   }
 
   _itemKey(id) {
@@ -80,8 +104,12 @@ export class PackageSystem {
     this.scene.load.start();
   }
 
-  create(entries, opts = {}) {
+  create(allEntries, opts = {}) {
     const { animate = true, scrollY = 0 } = opts;
+    // 分类页签：当前分类没有物品了（例如道具用完）就回到「全部」
+    const tabs = this._getTabs(allEntries);
+    if (!tabs.some(t => t.key === this.tab)) this.tab = 'all';
+    const entries = this.tab === 'all' ? allEntries : allEntries.filter(e => e.def?.category === this.tab);
     const { width, height } = this.scene.scale;
     const centerX = width / 2;
     const centerY = height / 2;
@@ -122,7 +150,10 @@ export class PackageSystem {
     const areaBottom = panelH / 2 - 20;
     const areaH = areaBottom - areaTop;
     const scrollbarW = 8;
-    const areaW = panelW - pad * 2 - scrollbarW - 6;
+    // 右侧竖排的分类页签占一列，物品区域和滚动条整体让出这一列
+    const tabW = 110, tabH = 40, tabGap = 6, tabMargin = 14;
+    const tabColW = tabW + tabMargin;
+    const areaW = panelW - pad * 2 - scrollbarW - 6 - tabColW;
 
     const boxSize = 76, cellW = 100, cellH = 124;
     const cols = Math.max(1, Math.floor(areaW / cellW));
@@ -133,7 +164,7 @@ export class PackageSystem {
     this.container.add(this.contentContainer);
 
     if (entries.length === 0) {
-      this.contentContainer.add(this.scene.add.text(0, areaTop + areaH / 2 - 20, '仓库空空如也', {
+      this.contentContainer.add(this.scene.add.text(areaLeft + areaW / 2, areaTop + areaH / 2 - 20, '仓库空空如也', {
         fontSize: '20px', color: '#888888', padding: { top: 6 },
       }).setOrigin(0.5));
     }
@@ -169,7 +200,7 @@ export class PackageSystem {
 
     if (this.maxScrollY > 0) {
       this._scrollbar = {
-        x: panelW / 2 - pad - scrollbarW / 2 + 2,
+        x: panelW / 2 - pad - tabColW - scrollbarW / 2 + 2,
         top: areaTop,
         h: areaH,
         w: scrollbarW,
@@ -191,6 +222,25 @@ export class PackageSystem {
       };
       this.scene.input.on('wheel', this._wheelHandler);
     }
+
+    // ====== 右侧分类页签（竖着一列）======
+    // 选中的金米色、未选中的深蓝（和副本商店一致）；点击切换分类，回到顶部
+    const tabX = panelW / 2 - pad - tabW / 2;
+    tabs.forEach((tab, i) => {
+      const ty = areaTop + i * (tabH + tabGap) + tabH / 2;
+      const on = tab.key === this.tab;
+      const tbg = this.scene.add.rectangle(tabX, ty, tabW, tabH, on ? TAB_ON : TAB_OFF, 1)
+        .setStrokeStyle(2, on ? PANEL_STROKE : BTN_BLUE_EDGE, 1);
+      const ttxt = this.scene.add.text(tabX, ty, tab.name, {
+        fontSize: '17px', color: on ? TEXT_MAIN : '#f0e6cc', fontStyle: 'bold', padding: { top: 4 },
+      }).setOrigin(0.5);
+      this.container.add([tbg, ttxt]);
+      if (on) return;
+      tbg.setInteractive({ useHandCursor: true });
+      tbg.on('pointerover', () => tbg.setFillStyle(TAB_HOVER, 1));
+      tbg.on('pointerout', () => tbg.setFillStyle(TAB_OFF, 1));
+      tbg.on('pointerdown', () => this._switchTab(tab.key));
+    });
 
     // ====== 关闭按钮 ======
     const closeBtn = this.scene.add.container(panelW / 2 - 30, -panelH / 2 + 30);
@@ -222,8 +272,8 @@ export class PackageSystem {
   }
 
   /** 重建面板（使用道具后数量变化 / 道具用完消失），不播放弹出动画，保留滚动位置 */
-  _rebuild() {
-    const scrollY = this.scrollY ?? 0;
+  _rebuild(opts = {}) {
+    const scrollY = opts.resetScroll ? 0 : (this.scrollY ?? 0);
     this._hideItemTip();
     if (this._wheelHandler) {
       this.scene.input.off('wheel', this._wheelHandler);
@@ -455,7 +505,7 @@ export class PackageSystem {
     g.fillRoundedRect(s.x - s.w / 2, thumbY, s.w, s.thumbH, s.w / 2);
   }
 
-  // ── 物品浮窗：名称（金色加粗）+ info + ref，空字段不显示 ──────────────
+  // ── 物品浮窗：名称（金色加粗）+ info + 细节参数（属性 / 类别等）+ ref，空字段不显示 ──────────────
   _showItemTip(def, id, ptr) {
     this._hideItemTip();
     const W = 240, pad = 10;
@@ -475,6 +525,9 @@ export class PackageSystem {
     };
     addLine(def?.name ?? `物品${id}`, { fontSize: '16px', color: '#ffcc44', fontStyle: 'bold' }, 6);
     if (def?.info) addLine(def.info, { fontSize: '13px', color: '#dddddd' }, 6);
+    // 细节参数（ITEM[id].property，如属性 / 类别），每项一行
+    const propLines = getItemPropertyLines(id);
+    if (propLines.length > 0) addLine(propLines.join('\n'), { fontSize: '13px', color: '#e6c77a' }, 6);
     if (def?.ref) addLine(def.ref, { fontSize: '13px', color: '#9ec7ff' }, 6);
 
     const H = ty - 6 + pad;

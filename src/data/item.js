@@ -16,6 +16,12 @@
  *                           pool 缺省为己方；auto: true 表示不需要选择目标
  *                use(user, targets): 实际效果，user 是当前行动的兵组（battleSystem 的 Player 实例，
  *                           可以调用 healHp / grantArmor / dealDamage / applyBuff / log 等），targets 是选中的目标数组
+ *   property — （可选）物品的细节参数，全部放在这一组里，拿 ITEM[id].property 就能查到所有细节；
+ *              以后加新的参数也往这里加（并在 ITEM_PROPERTY_DISPLAY 里登记显示方式，仓库浮窗会自动显示）。目前有：
+ *                level         材料等级（数字，如 1、2）
+ *                element       材料属性数组，可以有多种，如 ['metal', 'wood']，key 见下方 ITEM_ELEMENT
+ *                material_type 材料类别，如 'core'，key 见下方 ITEM_MATERIAL_TYPE；没有类别就不写
+ *              装备铸造 / 道具打造判定材料时用，辅助函数见文件末尾 getItemProperty / getItemLevel / getItemElements / hasItemElement / getItemMaterialType
  *
  * 编号段约定：
  *   11~19    货币
@@ -26,15 +32,52 @@
  * 副本商店（data/dungeon_shop.js）按物品编号引用这里的物品，名称 / 图标 / 说明都从这里读。
  */
 
+/** 材料属性（ITEM[id].element 里写的 key → 显示名） */
+export const ITEM_ELEMENT = {
+  metal: '金',
+  wood: '木',
+  water: '水',
+  fire: '火',
+  earth: '土',
+  light: '光',
+  dark: '暗',
+};
+
+/** 材料类别（ITEM[id].material_type 写的 key → 显示名） */
+export const ITEM_MATERIAL_TYPE = {
+  core: '核心',
+  scale: '鳞片',
+  feather: '羽毛',
+};
+
+/**
+ * property 里各参数在界面上怎么显示（仓库浮窗等用 getItemPropertyLines 读取）。
+ * 以后 property 里加了新参数，在这里加一行 { name: 显示名, format(值) → 文字 } 就会自动显示；
+ * 没登记的参数不显示。显示顺序就是这里的书写顺序。
+ */
+export const ITEM_PROPERTY_DISPLAY = {
+  level: {
+    name: '等级',
+    format: (v) => `Lv${v}`,
+  },
+  element: {
+    name: '属性',
+    format: (v) => (Array.isArray(v) ? v : [v]).map(k => ITEM_ELEMENT[k] ?? k).join(''), // 多个属性连着写，如「金木」
+  },
+  material_type: {
+    name: '类别',
+    format: (v) => ITEM_MATERIAL_TYPE[v] ?? v,
+  },
+};
+
 /** 物品分类：name 显示名，order 排序（数字越小越靠前） */
 export const ITEM_CATEGORY = {
   coin: { name: '货币', order: 1 },  // 副本积分等，用来兑换
   resource: { name: '资源道具', order: 2 },  // 使用后获得资源
   battle: { name: '战斗道具', order: 3 },  // 战斗中使用
-  skill: { name: '技能图腾', order: 4 },  // 令兵组解锁技能
-  upgrade: { name: '升级辅材', order: 5 },  // 兵组升级时的辅助材料
-  unlock: { name: '解锁凭证', order: 6 },  // 解锁特殊区域 / 建筑等
-  material: { name: '副本材料', order: 7 },  // boss 掉落的材料
+  enhance: { name: '兵组强化', order: 4 },  // 兵组相关：解锁技能的图腾、升级时的辅助材料等
+  unlock: { name: '解锁凭证', order: 5 },  // 解锁特殊区域 / 建筑等
+  material: { name: '其他材料', order: 6 },  // boss 掉落的材料等
 };
 
 export const ITEM = {
@@ -120,6 +163,10 @@ export const ITEM = {
     info: '',
     ref: '战胜【玛雅侍女】和【玛雅祭祀】获得',
     category: 'material',
+    property: {
+      level: 1,
+      element: ['dark'],
+    },
   },
   102: {
     name: '古代石核',
@@ -127,6 +174,11 @@ export const ITEM = {
     info: '',
     ref: '战胜【石傀儡】获得',
     category: 'material',
+    property: {
+      level: 1,
+      element: ['earth'],
+      material_type: 'core',
+    },
   },
   103: {
     name: '守卫徽记',
@@ -134,6 +186,10 @@ export const ITEM = {
     info: '',
     ref: '战胜【祭祀守卫】获得',
     category: 'material',
+    property: {
+      level: 1,
+      element: ['metal'],
+    },
   },
   104: {
     name: '羽蛇之羽',
@@ -141,6 +197,11 @@ export const ITEM = {
     info: '',
     ref: '战胜【羽蛇神】获得',
     category: 'material',
+    property: {
+      level: 1,
+      element: ['metal', 'wood'],
+      material_type: 'feather',
+    },
   },
   105: {
     name: '羽蛇神鳞',
@@ -148,13 +209,18 @@ export const ITEM = {
     info: '',
     ref: '战胜【羽蛇神】获得',
     category: 'material',
+    property: {
+      level: 1,
+      element: ['metal', 'wood'],
+      material_type: 'scale',
+    },
   },
   106: {
     name: '雨神面具',
     image: 'assets/item/106.png',
     info: '',
     ref: '战胜【雨神祭祀】获得',
-    category: 'material',
+    category: 'enhance',
   },
   107: {
     name: '巨像核心',
@@ -162,13 +228,18 @@ export const ITEM = {
     info: '',
     ref: '战胜【雨神祭祀】获得',
     category: 'material',
+    property: {
+      level: 1,
+      element: ['metal'],
+      material_type: 'core',
+    },
   },
   108: {
     name: '远古石甲',
     image: 'assets/item/108.png',
     info: '',
     ref: '战胜【远古巨像】获得',
-    category: 'material',
+    category: 'enhance',
   },
   109: {
     name: '冥界神核',
@@ -176,13 +247,18 @@ export const ITEM = {
     info: '',
     ref: '战胜【冥界死神】获得',
     category: 'material',
+    property: {
+      level: 2,
+      element: ['dark'],
+      material_type: 'core',
+    },
   },
   110: {
     name: '冥界契约',
     image: 'assets/item/110.png',
     info: '',
     ref: '战胜【冥界死神】获得',
-    category: 'material',
+    category: 'unlock',
   },
 
   // ── 副本商店道具 ──────────────────────────
@@ -191,21 +267,21 @@ export const ITEM = {
     image: 'assets/item/111.png',
     info: '令指定兵组解锁技能【羽蛇神之怒】',
     ref: '副本积分兑换',
-    category: 'skill',
+    category: 'enhance',
   },
   112: {
     name: '美洲豹图腾',
     image: 'assets/item/112.png',
     info: '兵组升级时的辅助材料，使用后物理攻击+6，护甲+6',
     ref: '副本积分兑换',
-    category: 'upgrade',
+    category: 'enhance',
   },
   113: {
     name: '猎手羽饰',
     image: 'assets/item/113.png',
     info: '远程兵组升级时的辅助材料，使用后物理攻击+3，魔法攻击+3，生命+6',
     ref: '副本积分兑换',
-    category: 'upgrade',
+    category: 'enhance',
   },
   114: {
     name: '神庙图纸',
@@ -214,7 +290,7 @@ export const ITEM = {
     ref: '副本积分兑换',
     category: 'unlock',
   },
-  // 115~118 的 info 暂时和【神庙图纸】相同（待定），先按"解锁凭证"归类
+  // 115~118 的效果待定：115、116 先按"解锁凭证"归类，117、118 归到"战斗道具"
   115: {
     name: '黄金地契',
     image: 'assets/item/115.png',
@@ -234,13 +310,58 @@ export const ITEM = {
     image: 'assets/item/117.png',
     info: '暂无',
     ref: '副本积分兑换',
-    category: 'unlock',
+    category: 'battle',
   },
   118: {
     name: '神圣安卡',
     image: 'assets/item/118.png',
     info: '暂无',
     ref: '副本积分兑换',
-    category: 'unlock',
+    category: 'battle',
   },
 };
+
+// ── 物品细节参数（property）辅助函数（装备铸造、道具打造等判定材料时使用）──────────────
+
+/** 物品的全部细节参数（没写的返回空对象），如 getItemProperty(104) → { element: ['metal', 'wood'], material_type: 'feather' } */
+export function getItemProperty(id) {
+  return ITEM[id]?.property ?? {};
+}
+
+/** 物品的等级（没写的返回 null），如 getItemLevel(109) → 2 */
+export function getItemLevel(id) {
+  return getItemProperty(id).level ?? null;
+}
+
+/** 物品的属性 key 数组（没写的返回空数组），如 getItemElements(104) → ['metal', 'wood'] */
+export function getItemElements(id) {
+  const el = getItemProperty(id).element;
+  if (el == null) return [];
+  return Array.isArray(el) ? el : [el];
+}
+
+/** 物品是否带某个属性，如 hasItemElement(102, 'earth') → true */
+export function hasItemElement(id, element) {
+  return getItemElements(id).includes(element);
+}
+
+/** 物品的材料类别 key（没有类别返回 null），如 getItemMaterialType(107) → 'core' */
+export function getItemMaterialType(id) {
+  return getItemProperty(id).material_type ?? null;
+}
+
+/**
+ * 物品细节参数的显示文字（按 ITEM_PROPERTY_DISPLAY 的顺序，没登记 / 没写的不显示），
+ * 如 getItemPropertyLines(104) → ['属性：金、木', '类别：羽毛']
+ */
+export function getItemPropertyLines(id) {
+  const prop = getItemProperty(id);
+  const lines = [];
+  for (const [key, cfg] of Object.entries(ITEM_PROPERTY_DISPLAY)) {
+    const v = prop[key];
+    if (v == null || (Array.isArray(v) && v.length === 0)) continue;
+    const text = cfg.format ? cfg.format(v) : String(v);
+    if (text) lines.push(`${cfg.name}：${text}`);
+  }
+  return lines;
+}
