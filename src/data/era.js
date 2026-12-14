@@ -20,6 +20,9 @@ import { TECH_TREE } from './tech_tree.js';
 //                   此时不再使用 filter；没写 progress 的要求按 filter 判断，
 //                   完成显示 (target/target)，未完成显示 (0/target)。
 //           没有 mission 的时代（或者 mission 里缺 filter 的要求）视为"暂时无法晋升进入"。
+//   prize   （可选）进入该时代时获得的奖励：{ [物品编号]: 数量 }，物品见 data/item.js。
+//           晋升的那一刻直接发放进背包（saveData.item）并和晋升结果一起存档，
+//           不依赖奖励界面是否被看到；之前已经进入过的时代不会补发（见 gameScene.js 的 checkEraPromotion）。
 
 // ── 行动记录 ─────────────────────────────────────────
 //
@@ -111,6 +114,13 @@ export const ERA = {
           return allGrids(savedata).some(([, gn]) => isHolyGrid(gn));
         },
       }
+    },
+    prize: {
+      21: 1,
+      22: 1,
+      23: 3,
+      24: 3,
+      25: 3,
     }
   },
   asiaMinor: {
@@ -138,6 +148,14 @@ export const ERA = {
           return allGrids(savedata).filter(([, gn]) => gn?.isMain).length > 1;
         },
       }
+    },
+    prize: {
+      21: 1,
+      22: 1,
+      23: 4,
+      24: 4,
+      25: 4,
+      51: 5,
     }
   },
   empire: {
@@ -158,6 +176,15 @@ export const ERA = {
           return allGrids(savedata).some(([, gn]) => gn?.isMain && isCapitalRegion(gn.region));
         },
       }
+    },
+    prize: {
+      21: 2,
+      22: 2,
+      23: 5,
+      24: 5,
+      25: 5,
+      51: 2,
+      115: 1,
     }
   },
   attila: {

@@ -419,6 +419,82 @@ export const game = {
     return report;
   },
 
+  // ── 人口消耗（人头税之前结算） ──────────────────────────────
+  // 每个交人头税的人口（空闲人口 = 总人口 − 驻扎锁定）每回合要消耗一份【种族繁育单价】的资源
+  // （和繁衍用的是同一份单价：race.breeding 经种族 breed 修正，见 getBreedUnitCost），
+  // 例如单价“1食物、2文化”，5 个人口当回合消耗 5 食物 10 文化。
+  // 按能付得起的份数结算：每付一份，就有一个人口产生人头税（1 财富）；付不起的人口（资源不够等）不产生人头税。
+  // 回合结算第 3.9 步（驻扎结算之后、计算下回合收入之前）调用 settlePopulationUpkeep，
+  // 结果写入 saveData.population_tax = { [主城格点]: 本回合交了消耗的人数 }，computeTurnIncome 按它计算人头税。
+  // 多个城池时按格点顺序依次结算，资源不够时排在前面的城池先付。
+
+  /** 某格点上交人头税的人口（空闲人口）。回合结算内部用 { pending: false }，和 computeTurnIncome 一致 */
+  getTaxablePopulation(saveData, gridId, opts = { pending: false }) {
+    const grid = saveData?.map?.grids?.[gridId];
+    if (!grid?.population) return 0;
+    const locked = grid.isMain ? this.getGarrisonLocked(saveData, gridId, opts).total : 0;
+    return Math.max(0, grid.population - locked);
+  },
+
+  /** n 个人口的人口消耗 = n × 种族繁育单价，每项向上取整（单价允许小数） */
+  getPopulationUpkeep(saveData, gridId, n) {
+    const cost = {};
+    if (!(n > 0)) return cost;
+    const unit = this.getBreedUnitCost(saveData, gridId);
+    for (const [r, u] of Object.entries(unit)) {
+      const v = Math.ceil(n * (Number(u) || 0) - 1e-9);
+      if (v > 0) cost[r] = v;
+    }
+    return cost;
+  },
+
+  /**
+   * 全部城池满额的人口消耗汇总（按资源），用于顶栏资源悬浮窗显示“回合消耗”（不看付不付得起）。
+   * 预估用：包含本回合行动列表里待建造的驻扎（结算时它们已经落到建造中，同样锁定人口）。
+   * @returns {Object} 如 { food: 5, culture: 10 }
+   */
+  getPopulationUpkeepTotal(saveData) {
+    const total = {};
+    for (const gid of Object.keys(saveData?.map?.grids ?? {})) {
+      const n = this.getTaxablePopulation(saveData, gid, {});
+      for (const [r, v] of Object.entries(this.getPopulationUpkeep(saveData, gid, n))) {
+        total[r] = (total[r] ?? 0) + v;
+      }
+    }
+    return total;
+  },
+
+  /**
+   * 回合结算：每个城池按能付得起的份数支付人口消耗（从当前资源里扣），
+   * 付了几份就有几个人口产生人头税，结果写入 saveData.population_tax。
+   * @returns {Array<{ gridId: string, name: string, total: number, paid: number, cost: Object }>}
+   *          total 交人头税的人口数，paid 付得起消耗的人数，cost 实际扣除的资源
+   */
+  settlePopulationUpkeep(saveData) {
+    saveData.population_tax = {};
+    saveData.resource ??= {};
+    const res = saveData.resource;
+    const report = [];
+    for (const [gid, grid] of Object.entries(saveData?.map?.grids ?? {})) {
+      const n = this.getTaxablePopulation(saveData, gid);
+      if (n <= 0) continue;
+      // 能付得起的份数：每种资源 floor(当前数量 / 单价) 取最小，且不超过人口数
+      const unit = this.getBreedUnitCost(saveData, gid);
+      let paid = n;
+      for (const [r, u] of Object.entries(unit)) {
+        const per = Number(u) || 0;
+        if (per <= 0) continue;
+        paid = Math.min(paid, Math.floor(Math.max(0, res[r] ?? 0) / per + 1e-9));
+      }
+      paid = Math.max(0, paid);
+      const cost = this.getPopulationUpkeep(saveData, gid, paid);
+      for (const [r, v] of Object.entries(cost)) res[r] = (res[r] ?? 0) - v;
+      saveData.population_tax[gid] = paid;
+      report.push({ gridId: gid, name: grid.name || gid, total: n, paid, cost });
+    }
+    return report;
+  },
+
   /**
    * 计算“下回合收入”（回合结算第 4 步用；玩家手动开关驻扎后也会调用，让收入立刻反映）：
    * 已建成区域 / 建筑的 effect.turn（驻扎没付起 / 被手动关闭的跳过） + 空闲人口人头税。
@@ -466,14 +542,17 @@ export const game = {
       }
     }
 
-    // 人口收入：每个【空闲】人口（总人口 − 被驻扎锁定的人口）产生 1 财富。
+    // 人口收入：每个【空闲】人口（总人口 − 被驻扎锁定的人口）产生 1 财富，
+    // 但只有付了人口消耗的人才算（见 settlePopulationUpkeep，人数记在 saveData.population_tax）。
     // 驻扎人口依旧算城池总人口（住房、繁衍、荣耀之都按总人口加税等不受影响），只是自己不产生人头税。
     // pending:false —— 回合结算时行动已经落到 createRegion / createBuilding，不能再算一遍行动列表（手动开关时行动列表里的待建项也不该影响收入）。
-    for (const [gridKey, grid] of Object.entries(grids)) {
-      if (grid.population) {
-        const locked = grid.isMain ? this.getGarrisonLocked(saveData, gridKey, { pending: false }).total : 0;
-        total.wealth += Math.max(0, grid.population - locked);
-      }
+    // 还没结算过人口消耗的老存档（没有 population_tax 记录）按空闲人口全额计算。
+    const popTax = saveData?.population_tax;
+    for (const gridKey of Object.keys(grids)) {
+      const free = this.getTaxablePopulation(saveData, gridKey);
+      if (free <= 0) continue;
+      const paid = popTax ? Math.max(0, Number(popTax[gridKey]) || 0) : free;
+      total.wealth += Math.min(free, paid);
     }
     return total;
   },

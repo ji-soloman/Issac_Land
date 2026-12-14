@@ -55,7 +55,13 @@ export class TopInfoBar {
     }).setOrigin(0, 0);
     this.tooltipConsume.setVisible(false);
 
-    this.tooltip.add([this.tooltipBg, this.tooltipIcon, this.tooltipTitle, this.tooltipValue, this.tooltipIncome, this.tooltipConsume]);
+    // 人口浮窗最下面的蓝色注释（只在人口浮窗显示）
+    this.tooltipNotes = this.scene.add.text(60, 26, '普通人口：消耗资源并提供财富等税收\n驻扎人口：驻扎在区域或建筑以维持功能', {
+      fontSize: '13px', color: '#6ab0ff', fontFamily: 'Arial', lineSpacing: 4
+    }).setOrigin(0, 0);
+    this.tooltipNotes.setVisible(false);
+
+    this.tooltip.add([this.tooltipBg, this.tooltipIcon, this.tooltipTitle, this.tooltipValue, this.tooltipIncome, this.tooltipConsume, this.tooltipNotes]);
   }
 
   initUI() {
@@ -526,18 +532,28 @@ export class TopInfoBar {
     if (resKey === 'population') {
       this.tooltipIncome.setVisible(false);
       this.tooltipConsume.setVisible(false);
-      this.tooltipTitle.setY(-18);
-      this.tooltipValue.setY(4);
-      bgHeight = 60;
+      // 名称、数量下面加两行蓝色注释，整体居中
+      this.tooltipNotes.setVisible(true);
+      maxTextWidth = Math.max(maxTextWidth, this.tooltipNotes.width);
+      const notesH = this.tooltipNotes.height;
+      const totalH = 18 + 4 + 18 + 8 + notesH;  // 名称 + 间距 + 数量 + 间距 + 注释
+      const top = -totalH / 2;
+      this.tooltipTitle.setY(top);
+      this.tooltipValue.setY(top + 22);
+      this.tooltipNotes.setY(top + 48);
+      bgHeight = Math.ceil(totalH + 24);
     } else {
+      this.tooltipNotes.setVisible(false);
       const incomeValue = this.getResourceValue(resKey + '_income');
       this.tooltipIncome.setText(`回合收入：${incomeValue}`);
       this.tooltipIncome.setVisible(true);
       maxTextWidth = Math.max(maxTextWidth, this.tooltipIncome.width);
 
-      // 回合消耗：驻扎人口每回合要付的资源（和区域 / 建筑的回合收入同一套结算，见 gameScene 第 3.8 步）。
+      // 回合消耗：驻扎人口 + 人口消耗每回合要付的资源（和区域 / 建筑的回合收入同一套结算，见 gameScene 第 3.8 步）。
       // 这种资源没有消耗（0）时不显示这一行。
-      const consume = game.getGarrisonUpkeepTotal(this.scene.saveData).total[resKey] ?? 0;
+      // 另外加上人口消耗：每个交人头税的人口消耗一份种族繁育单价（见 gameScene 第 3.9 步），这里显示满额应付数。
+      const consume = (game.getGarrisonUpkeepTotal(this.scene.saveData).total[resKey] ?? 0)
+        + (game.getPopulationUpkeepTotal(this.scene.saveData)[resKey] ?? 0);
       if (consume > 0) {
         this.tooltipConsume.setText(`回合消耗：${consume}`);
         this.tooltipConsume.setVisible(true);
@@ -567,6 +583,7 @@ export class TopInfoBar {
     // 让边框跟随新长度和高度
     this.tooltipBg.width = finalWidth;
     this.tooltipBg.height = bgHeight;
+    this._tooltipH = bgHeight; // moveTooltip 用来保证浮窗顶部不超出屏幕
     if (this.tooltipBg.geom) {
       this.tooltipBg.geom.width = finalWidth;
       this.tooltipBg.geom.height = bgHeight;
@@ -588,7 +605,11 @@ export class TopInfoBar {
   }
 
   moveTooltip(pointer) {
-    this.tooltip.setPosition(pointer.x + 20, pointer.y + 20);
+    // 浮窗是以 y 为垂直中心（背景 origin 0, 0.5），内容多时会往上超出屏幕：
+    // 保证浮窗顶部离屏幕上沿至少 TOP_MARGIN，放不下就整体往下挪
+    const TOP_MARGIN = 8;
+    const halfH = (this._tooltipH ?? 60) / 2;
+    this.tooltip.setPosition(pointer.x + 20, Math.max(pointer.y + 20, halfH + TOP_MARGIN));
   }
 
   hideTooltip() {

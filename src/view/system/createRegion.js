@@ -233,10 +233,12 @@ export class CreateRegion {
       }
 
       let isBuilded = false;
+      let isBuilding = false; // 正在当前格子建造中（createRegion 倒计时中）
       let gridInfo = this.data.map.grids[this.gridId];
       if (gridInfo.region == key || (gridInfo.createRegion && gridInfo.createRegion.targetRegion == key)) {
         isBuildable = false;
         isBuilded = true;
+        isBuilding = gridInfo.createRegion?.targetRegion == key;
       }
 
       // 颜色逻辑
@@ -302,7 +304,7 @@ export class CreateRegion {
       itemContainer.add(statusDot);
 
       itemBg.on('pointerdown', () => this.selectRegion(key));
-      this.regionItems[key] = { bg: itemBg, isBuildable, isBuilded, config };
+      this.regionItems[key] = { bg: itemBg, isBuildable, isBuilded, isBuilding, config };
       index++;
     }
 
@@ -532,8 +534,10 @@ export class CreateRegion {
       this.confirmBtnBg.setFillStyle(0x333333, 1).setStrokeStyle(2, 0x555555);
       this.confirmBtnBg.input.cursor = 'default';
 
-      // 判断是否已经建造过
-      if (this.regionItems[this.viewedRegionKey].isBuilded) {
+      // 判断是否正在建造 / 已经建造过
+      if (this.regionItems[this.viewedRegionKey].isBuilding) {
+        this.confirmBtnText.setText('正在建造中').setColor('#aa0000');
+      } else if (this.regionItems[this.viewedRegionKey].isBuilded) {
         this.confirmBtnText.setText('不可重复建造').setColor('#aa0000');
       } else {
         this.confirmBtnText.setText('条件不足').setColor('#aa0000');

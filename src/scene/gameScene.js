@@ -32,6 +32,7 @@ import { BUILDING } from '../data/building.js';
 import { applyRaceCostMods } from '../data/race.js';
 import { ERA, getNextEraMissions, markEraFlag } from '../data/era.js';
 import { WONDER } from '../data/wonder.js';
+import { ITEM } from '../data/item.js';
 import { GREAT_PEOPLE } from '../data/great_people.js';
 import { military } from '../system/military.js';
 import { GRID_BTN_ASSETS } from '../data/gridButtonImages.js';
@@ -197,6 +198,13 @@ export class GameScene extends Phaser.Scene {
       // ↓ 这里重新初始化新的回合收入
       const keys = ['culture', 'food', 'magic', 'mine', 'wealth'];
       const total = Object.fromEntries(keys.map(k => [k, 0]));
+
+      // 1.4【繁衍人口】先从行动列表里取出本回合的繁衍记录（第7步会清空行动列表），第10步再加人口。
+      // 繁衍行动确认时就写进了 saveData.actionList.others（key 以 _breed_<格点> 结尾，值为 { gridId, count }），
+      // 随行动列表一起存档，所以繁衍后刷新 / 关闭游戏也不会丢。
+      const pendingBreeds = Object.entries(data.actionList?.others ?? {})
+        .filter(([key, param]) => key.includes('_breed_') && param?.gridId != null)
+        .map(([, param]) => ({ gridId: param.gridId, count: Math.max(0, Number(param.count) || 0) }));
 
       // 1.5【移除区域】在第2步行动结算之前优先处理
       // 顺序：先依次触发每栋建筑的 onDestroy，再摧毁建筑，最后触发区域 onDestroy 并移除区域
@@ -386,6 +394,12 @@ export class GameScene extends Phaser.Scene {
       const garrisonReport = game.settleGarrison(data);
       const garrisonFailed = garrisonReport.filter(r => !r.ok);
 
+      // 3.9【人口消耗】每个交人头税的人口（空闲人口）消耗一份种族繁育单价的资源，
+      // 按付得起的份数结算：付了几份，第 4 步就有几个人口产生人头税（见 game.settlePopulationUpkeep）。
+      // 本回合新繁衍的人口在第 10 步才加，不参与本回合的消耗和税收。
+      const popUpkeepReport = game.settlePopulationUpkeep(data);
+      const popUpkeepShort = popUpkeepReport.filter(r => r.paid < r.total);
+
       // ToDo:
       // 4.计算目前收益给下回合加
       // *注：每个地块依次结算，增加和减少，然后全部挂进回合收入里，然后给下回合去结算（包括人头税）
@@ -450,12 +464,10 @@ export class GameScene extends Phaser.Scene {
       }
 
       // 10.【人口增加】繁衍行动在人口税收结算（第4步）之后写入，避免新增人口当回合就产生税收
-      if (this.pendingBreed && this.pendingBreed.length > 0) {
-        for (const { gridId, count } of this.pendingBreed) {
-          const gn = data.map.grids[gridId];
-          if (gn) gn.population = (gn.population ?? 0) + count;
-        }
-        this.pendingBreed = [];
+      // （繁衍记录在 1.4 步从存档的行动列表里取出）
+      for (const { gridId, count } of pendingBreeds) {
+        const gn = data.map.grids[gridId];
+        if (gn && count > 0) gn.population = (gn.population ?? 0) + count;
       }
 
       // 10.5【时代晋升】所有结算（行动、倒计时、trigger、人口增加）都完成之后统一判断：
@@ -475,11 +487,18 @@ export class GameScene extends Phaser.Scene {
       if (this.topInfoBar) {
         this.topInfoBar.refresh();
       }
-      // 13.驻扎消耗付不起的提示
+      // 13.驻扎消耗 / 人口消耗付不起的提示（合成一条，避免两条提示叠在一起）
+      const tipLines = [];
       if (garrisonFailed.length > 0) {
         const names = [...new Set(garrisonFailed.map(r => r.source))].join('、');
-        game.showTips(this, `${names}的驻扎消耗不足，本回合增益失效`);
+        tipLines.push(`${names}的驻扎消耗不足，本回合增益失效`);
       }
+      if (popUpkeepShort.length > 0) {
+        const lost = popUpkeepShort.reduce((s, r) => s + (r.total - r.paid), 0);
+        const names = popUpkeepShort.map(r => r.name).join('、');
+        tipLines.push(`${names}的人口消耗不足，${lost}个人口本回合不产生税收`);
+      }
+      if (tipLines.length > 0) game.showTips(this, tipLines.join('\n'));
     });
 
   }
@@ -996,11 +1015,11 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    // 繁衍人口：立即扣资源（在 gridPanel 里完成），人口增加记录到 pendingBreed，
-    // 在回合结算的人口税收完成后（trigger 结算之后）统一写入
-    this.events.on('breed_population', ({ gridId, count }) => {
-      if (!this.pendingBreed) this.pendingBreed = [];
-      this.pendingBreed.push({ gridId, count });
+    // 繁衍人口：资源在 gridPanel 里立即扣除，繁衍记录已经作为行动写进 saveData.actionList.others，
+    // 人口在回合结算第10步增加（见 TURN_FINALISED 的 1.4 / 10 步）。
+    // game.addAction 是先存档、再回调扣资源的，所以这里再存一次档，把扣掉的资源也写进存档。
+    this.events.on('breed_population', () => {
+      saveSystem.save();
     });
 
     this.events.on('train_soldier', ({ unitKey, cost, round, unitName, selectedMainGn }) => {
@@ -1252,19 +1271,184 @@ export class GameScene extends Phaser.Scene {
     if (!info.missions.every(m => m.done)) return false;
 
     data.process.era = info.nextKey;
-    this.showEraAnnouncement(info.nextEra.name);
+    // 进入时代奖励：在晋升的这一刻直接发放进背包（和晋升结果在同一次存档里），
+    // 不跟随奖励界面——玩家在界面弹出前关掉游戏也不会丢奖励
+    const prize = this.grantEraPrize(data, info.nextEra);
+    // 先播报时代名，播报关闭后再弹出奖励界面（没有奖励就不弹）
+    this.showEraAnnouncement(info.nextEra.name, () => {
+      if (prize.length > 0) this.showEraPrize(info.nextEra.name, prize);
+    });
     return true;
   }
 
   /**
-   * 在屏幕中央播报时代升级信息。
-   * 大标题淡入保持 2 秒后淡出销毁。
-   * @param {string} eraName - 新时代名称
+   * 发放进入时代的奖励（ERA[key].prize = { 物品编号: 数量 }），直接加进 saveData.item。
+   * @returns {{ id: string, count: number }[]} 实际发放的奖励列表（给奖励界面显示）
    */
-  showEraAnnouncement(eraName) {
+  grantEraPrize(data, era) {
+    const list = [];
+    for (const [id, n] of Object.entries(era?.prize ?? {})) {
+      const count = Math.floor(Number(n) || 0);
+      if (count <= 0) continue;
+      data.item ??= {};
+      data.item[id] = (Number(data.item[id]) || 0) + count;
+      list.push({ id, count });
+    }
+    return list;
+  }
+
+  /**
+   * 进入时代的奖励界面（只负责显示，奖励已经在 grantEraPrize 里发放过了）：
+   * 米色面板，物品图标 + 名称 + 数量，点【确定】关闭。图标纹理没加载过的先按需加载。
+   */
+  showEraPrize(eraName, prize) {
+    const toLoad = prize.filter(p => ITEM[p.id]?.image && !this.textures.exists(`item_${p.id}`));
+    if (toLoad.length > 0) {
+      let loaded = 0;
+      const onDone = () => {
+        if (++loaded < toLoad.length) return;
+        this.load.off('filecomplete', onDone);
+        this.load.off('loaderror', onDone);
+        this._buildEraPrizePanel(eraName, prize);
+      };
+      this.load.on('filecomplete', onDone);
+      this.load.on('loaderror', onDone); // 素材缺失也继续，用文字兜底
+      toLoad.forEach(p => this.load.image(`item_${p.id}`, ITEM[p.id].image));
+      this.load.start();
+      return;
+    }
+    this._buildEraPrizePanel(eraName, prize);
+  }
+
+  _buildEraPrizePanel(eraName, prize) {
+    const { width, height } = this.scale;
+    const DEPTH = 2100;
+    const PANEL_BG = 0xe9dcb8, PANEL_STROKE = 0x8a6a2a, ICON_BG = 0x2a2418;
+
+    const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.45)
+      .setDepth(DEPTH).setScrollFactor(0).setInteractive(); // 挡住下面的地图点击
+    const panel = this.add.container(width / 2, height / 2).setDepth(DEPTH + 1).setScrollFactor(0);
+
+    // 物品格子：每行最多 5 个，多了换行
+    const BOX = 64, CELL_W = 96, CELL_H = 104, PER_ROW = 5;
+    const cols = Math.min(PER_ROW, prize.length);
+    const rows = Math.ceil(prize.length / PER_ROW);
+    const W = Math.max(360, cols * CELL_W + 60);
+    const H = 120 + rows * CELL_H + 70;
+
+    panel.add(this.add.rectangle(0, 0, W, H, PANEL_BG, 1).setStrokeStyle(3, PANEL_STROKE, 1));
+    panel.add(this.add.text(0, -H / 2 + 34, '时代奖励', {
+      fontSize: '24px', color: '#3b2a10', fontStyle: 'bold', fontFamily: 'serif', padding: { top: 4 },
+    }).setOrigin(0.5));
+    panel.add(this.add.text(0, -H / 2 + 68, `进入【${eraName}】，获得以下奖励，可在仓库查看`, {
+      fontSize: '15px', color: '#8a6a2a', padding: { top: 4 },
+    }).setOrigin(0.5));
+
+    // 物品浮窗（样式和仓库的物品浮窗一致：名称 / 说明 / 获取途径）
+    let tip = null;
+    const hideTip = () => { if (tip) { tip.destroy(true); tip = null; } };
+    const moveTip = (ptr) => {
+      if (!tip) return;
+      let tx = ptr.x + 16, ty = ptr.y + 16;
+      if (tx + tip._w > width - 8) tx = ptr.x - 16 - tip._w;
+      if (ty + tip._h > height - 8) ty = ptr.y - 16 - tip._h;
+      tip.setPosition(Math.max(8, tx), Math.max(8, ty));
+    };
+    const showTip = (def, id, ptr) => {
+      hideTip();
+      const TW = 240, pad = 10;
+      tip = this.add.container(0, 0).setDepth(DEPTH + 10).setScrollFactor(0);
+      const bg = this.add.rectangle(0, 0, TW, 10, 0x111122, 0.95).setOrigin(0, 0)
+        .setStrokeStyle(1, 0xb8963e, 1);
+      tip.add(bg);
+      let ty = pad;
+      const addLine = (text, style, gap) => {
+        const t = this.add.text(pad, ty, text, {
+          padding: { top: 2 }, wordWrap: { width: TW - pad * 2, useAdvancedWrap: true }, lineSpacing: 3, ...style,
+        }).setOrigin(0, 0);
+        tip.add(t);
+        ty += t.height + gap;
+      };
+      addLine(def?.name ?? `物品${id}`, { fontSize: '16px', color: '#ffcc44', fontStyle: 'bold' }, 6);
+      if (def?.info) addLine(def.info, { fontSize: '13px', color: '#dddddd' }, 6);
+      if (def?.ref) addLine(def.ref, { fontSize: '13px', color: '#9ec7ff' }, 6);
+      const TH = ty - 6 + pad;
+      bg.setSize(TW, TH);
+      tip._w = TW; tip._h = TH;
+      moveTip(ptr);
+    };
+
+    const gridTop = -H / 2 + 100;
+    prize.forEach((p, i) => {
+      const row = Math.floor(i / PER_ROW), col = i % PER_ROW;
+      const inRow = Math.min(PER_ROW, prize.length - row * PER_ROW);
+      const cx = (col - (inRow - 1) / 2) * CELL_W;
+      const cy = gridTop + row * CELL_H + BOX / 2;
+      const def = ITEM[p.id];
+
+      // 物品方格：鼠标放上去显示物品浮窗（只有方格范围，名字文字不触发，和仓库一致）
+      const box = this.add.rectangle(cx, cy, BOX, BOX, ICON_BG, 0.95).setStrokeStyle(2, PANEL_STROKE, 1)
+        .setInteractive();
+      box.on('pointerover', (ptr) => showTip(def, p.id, ptr));
+      box.on('pointermove', (ptr) => moveTip(ptr));
+      box.on('pointerout', () => hideTip());
+      panel.add(box);
+      const img = this.textures.exists(`item_${p.id}`)
+        ? game.addFittedImage(this, cx, cy, `item_${p.id}`, BOX - 8, BOX - 8)
+        : null;
+      if (img) panel.add(img);
+      else {
+        panel.add(this.add.text(cx, cy, def?.name ?? `物品${p.id}`, {
+          fontSize: '12px', color: '#c8b88a', align: 'center', padding: { top: 4 },
+          wordWrap: { width: BOX - 6, useAdvancedWrap: true },
+        }).setOrigin(0.5));
+      }
+      panel.add(this.add.text(cx + BOX / 2 - 3, cy + BOX / 2 - 2, `×${p.count}`, {
+        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', padding: { top: 2 },
+        stroke: '#000000', strokeThickness: 3,
+      }).setOrigin(1, 1));
+      panel.add(this.add.text(cx, cy + BOX / 2 + 16, def?.name ?? `物品${p.id}`, {
+        fontSize: '13px', color: '#3b2a10', fontStyle: 'bold', align: 'center', padding: { top: 4 },
+        wordWrap: { width: CELL_W - 6, useAdvancedWrap: true },
+      }).setOrigin(0.5, 0.5));
+    });
+
+    // 【确定】按钮：深蓝底白字（和副本商店一致）
+    const btnY = H / 2 - 38;
+    const btn = this.add.rectangle(0, btnY, 140, 42, 0x2b4878, 1).setStrokeStyle(2, 0x1a2d50, 1)
+      .setInteractive({ useHandCursor: true });
+    const btnTxt = this.add.text(0, btnY, '确定', {
+      fontSize: '18px', color: '#ffffff', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5);
+    btn.on('pointerover', () => btn.setAlpha(0.85));
+    btn.on('pointerout', () => btn.setAlpha(1));
+    btn.on('pointerup', () => {
+      hideTip();
+      overlay.destroy();
+      panel.destroy(true);
+    });
+    panel.add([btn, btnTxt]);
+
+    panel.setScale(0.9).setAlpha(0);
+    overlay.setAlpha(0);
+    this.tweens.add({ targets: panel, scale: 1, alpha: 1, duration: 200, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: overlay, alpha: 1, duration: 200 });
+  }
+
+  /**
+   * 在屏幕中央播报时代升级信息：大标题淡入，停留 2 秒后淡出销毁（和原来一样）；
+   * 播报期间点击屏幕任意位置可以提前关闭。关闭后调用 onClose（用来接着弹出时代奖励界面）。
+   * @param {string} eraName - 新时代名称
+   * @param {Function} [onClose] - 播报关闭（淡出结束）后的回调，只调用一次
+   */
+  showEraAnnouncement(eraName, onClose) {
     const { width, height } = this.scale;
 
-    // 半透明黑色遮罩，衬托文字，不拦截点击
+    // 透明的全屏点击层：播报期间点击任意位置提前关闭
+    const blocker = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.001)
+      .setDepth(1999).setScrollFactor(0).setInteractive({ useHandCursor: true });
+
+    // 半透明黑色遮罩，衬托文字
     const overlay = this.add.rectangle(width / 2, height / 2, width, height * 0.28, 0x000000, 0.55)
       .setDepth(2000)
       .setAlpha(0);
@@ -1284,27 +1468,36 @@ export class GameScene extends Phaser.Scene {
       shadow: { offsetX: 2, offsetY: 4, color: '#000', blur: 10, fill: true },
     }).setOrigin(0.5).setDepth(2001).setAlpha(0);
 
-    // 淡入
+    const parts = [overlay, label, title];
+    let closing = false;
+    let holdTimer = null;
+    const close = () => {
+      if (closing) return;
+      closing = true;
+      holdTimer?.remove(false);
+      blocker.destroy();
+      this.tweens.killTweensOf(parts);
+      this.tweens.add({
+        targets: parts,
+        alpha: 0,
+        duration: 600,
+        ease: 'Power2',
+        onComplete: () => {
+          parts.forEach(o => o.destroy());
+          onClose?.();
+        },
+      });
+    };
+    blocker.on('pointerup', close);
+
+    // 淡入，停留 2 秒后自动关闭
     this.tweens.add({
-      targets: [overlay, label, title],
+      targets: parts,
       alpha: 1,
       duration: 600,
       ease: 'Power2',
       onComplete: () => {
-        // 停留 2 秒后淡出销毁
-        this.time.delayedCall(2000, () => {
-          this.tweens.add({
-            targets: [overlay, label, title],
-            alpha: 0,
-            duration: 600,
-            ease: 'Power2',
-            onComplete: () => {
-              overlay.destroy();
-              label.destroy();
-              title.destroy();
-            },
-          });
-        });
+        if (!closing) holdTimer = this.time.delayedCall(2000, close);
       },
     });
   }
