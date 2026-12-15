@@ -1233,13 +1233,13 @@ export const BUILDING = {
   miner_hut: {
     name: '矿工棚屋',
     effect_info: '矿石+3；矿物槽位+1；住房+3',
-    tech_info: '伐木',
+    tech_info: '砖石',
     region_info: '矿场',
     require_region(category) {
       return category.mine;
     },
     require_tech(tech) {
-      return tech.construction_4;
+      return tech.construction_8;
     },
     cost: {
       mine: 8,

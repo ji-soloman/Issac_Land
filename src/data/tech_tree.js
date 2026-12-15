@@ -196,7 +196,7 @@ export const TECH_TREE = {
   },
   construction_4: {
     name: '伐木',
-    info: '解锁建筑【林中小屋】\n解锁建筑【矿工棚屋】',
+    info: '解锁建筑【林中小屋】\n解锁兵组【巨斧手】',
     location: [4, 5],
     cost: {},
     effect: [],
@@ -380,7 +380,7 @@ export const TECH_TREE = {
   },
   construction_8: {
     name: '砖石',
-    info: '解锁建筑【哨塔】',
+    info: '解锁建筑【哨塔】\n解锁建筑【矿工棚屋】',
     location: [10, 5],
     cost: { mine: 5 },
     effect: [],

@@ -237,6 +237,11 @@ export const MILITARY_UNIT = {
       },
       round: 2,
     },
+    filter: {
+      tech: {
+        construction_4: true, // 伐木
+      }
+    }
   },
   // disabled: true —— 暂时关闭：图鉴里照常显示，但科技要求显示【暂未开放】，无法训练（GM 也不行）
   Inquisition: {
