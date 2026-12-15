@@ -354,7 +354,7 @@ export const BUILDING = {
       return true;
     },
     require_race(race) {
-      return race == 'elemental';
+      return race == 'primordial'; // 元灵（race.js 里的 key 是 primordial）
     },
     cost: {
       magic: 1,
@@ -605,7 +605,7 @@ export const BUILDING = {
 
   granary: {
     name: '粮仓',
-    effect_info: '食物+4；繁育人口消耗食物-1',
+    effect_info: '食物+4；繁育人口消耗食物-2',
     tech_info: '制陶',
     region_info: '住宅区 农田',
     require_region(category) {
@@ -624,10 +624,10 @@ export const BUILDING = {
       trigger: {
         // onBreed：在繁育人口时触发，修正繁育的总资源消耗
         // 返回 { flatDelta: { [resource]: delta } } 表示对总消耗的固定修正（负数=减少）
-        // 只在 breeding 中存在 food 时才生效（不强行给不消耗食物的种族减食物）
+        // 只在 breeding 中存在 food 时才生效（只减食物，不给不消耗食物的种族减别的资源）
         onBreed({ breeding }) {
           if (breeding.food === undefined || breeding.food <= 0) return {};
-          return { flatDelta: { food: -1 } };
+          return { flatDelta: { food: -2 } };
         },
       },
     },

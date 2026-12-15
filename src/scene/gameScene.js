@@ -551,6 +551,13 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
+    // 存档字段统一：以前建档时把塔罗牌的【特区】开关存成了 region，现在统一叫 district（和存档模板一致）
+    if (typeof this.saveData.region === 'boolean') {
+      this.saveData.district = this.saveData.district === true || this.saveData.region;
+      delete this.saveData.region;
+      saveSystem.save();
+    }
+
     //// 临时测试模板
     // 把当前存档设为 GM 存档：取消下面这行的注释，进一次游戏（会自动存档），再注释回去。
     // 之后这个存档左下角就会出现 GM 面板；saveData.gm 只会在 true / false 之间切换，不会再被删掉。

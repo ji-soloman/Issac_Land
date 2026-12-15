@@ -7,7 +7,7 @@ const DEFAULT_SAVE_TEMPLATE = {
   capital: '',
   trait: false,
   troop: false,
-  district: false,
+  district: false, // 塔罗牌效果开关：trait 特性 / troop 特兵 / district 特区（建档时三选一，见 SaveCreateScene）
   race: '',
   subRace: '',
   tarot: '',

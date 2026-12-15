@@ -12,7 +12,7 @@ import { MILITARY_BUFF } from '../../data/military_buff.js';
 import { get } from '../../system/i18n.js';
 import { game } from '../../system/function.js';
 import { TECH_TREE } from '../../data/tech_tree.js';
-import { applyRaceCostModsDetailed } from '../../data/race.js';
+import { applyRaceCostModsDetailed, applyRaceUpgradeMods } from '../../data/race.js';
 import { ITEM, ITEM_ORDER } from '../../data/item.js';
 import { ERA } from '../../data/era.js';
 
@@ -2085,8 +2085,9 @@ class UnitDetailPage {
   }
 
   /**
-   * 计算这次升级的收益：{ stats: { 属性key: 增加值 }, skills: [{ key, owned }] }
+   * 计算这次升级的收益：{ stats: { 属性key: 增加值 }, skills: [{ key, owned }], raceRules: [{ name, info }] }
    * skills 里 owned = 兵组已经学会过这个技能（升级后不会重复获得）
+   * stats 已经套用了种族的升级规则（race.js upgrade_mods），raceRules 是对这个兵组生效的种族规则说明
    */
   _calcUpgradeGain(soldier, focus, materials) {
     const stats = {};
@@ -2105,7 +2106,9 @@ class UnitDetailPage {
         skills.push({ key: up.skill, owned: !!(soldier?.learnedSkills?.[up.skill] || soldier?.ability?.[up.skill]) });
       }
     }
-    return { stats, skills };
+    // 种族 / 子种族的升级规则：额外属性、属性转移（如石灵：升级的生命改为一半加到护甲上）
+    const race = applyRaceUpgradeMods(stats, this.saveData?.race, this.saveData?.subRace, this.template?.type);
+    return { stats: race.stats, skills, raceRules: race.applied };
   }
 
   /** 颜色字符串 '#rrggbb' → 0xrrggbb（Phaser 图形用） */
@@ -2323,7 +2326,15 @@ class UnitDetailPage {
         txt(a.x + a.width, cy, `【${nm}】`, { fontSize: '14px', color: '#2b4878', fontStyle: 'bold' }, 0, 0.5);
       }
     });
-    y += boxH + 14;
+    y += boxH + 8;
+    // 种族升级规则的说明（只列对这个兵组生效的），例如“亡灵 · 冤魂女爵：不加物理防御；……”
+    gain.raceRules.forEach(({ name, info }) => {
+      const t = txt(L + 4, y, `${name}：${info}`, {
+        fontSize: '13px', color: '#8a5a1e', wordWrap: { width: W - 8, useAdvancedWrap: true },
+      }, 0, 0);
+      y += t.height + 2;
+    });
+    y += 6;
 
     // ── 升级消耗（到上限后不显示）──
     if (!atCap) {

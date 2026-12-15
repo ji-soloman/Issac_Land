@@ -6,7 +6,7 @@ import { REGION } from '../../data/region.js';
 import { MAPS } from '../../data/map/EWland/map.js';
 import { game } from '../../system/function.js';
 import { BUILDING } from '../../data/building.js';
-import { RACES, canFoundCityOn, getCityTerrainText, applyRaceCostModsDetailed } from '../../data/race.js';
+import { RACES, canFoundCityOn, getCityTerrainText, applyRaceCostModsDetailed, getRaceRegionIncome, getRaceBuildingIncome } from '../../data/race.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { saveSystem } from '../../system/saveSystem.js';
 import { GRID_BTN_IMG } from '../../data/gridButtonImages.js';
@@ -898,7 +898,7 @@ export class GridPanel {
       const bColor = rObj ? colorMap[rObj.color] : 0xcccccc;
       // 待移除时显示"被拆除"标签 + 灰色蒙版
       this.createListItem(rObj ? rObj.name : rId, null, currentY, bColor, rObj, isPendingRemove ? 'removing' : null,
-        { off: game.isGarrisonManualOff(this.data, this.gridId, 'region') });
+        { off: game.isGarrisonManualOff(this.data, this.gridId, 'region'), raceBonus: this._raceRegionBonusText(rId) });
       currentY += 40;
 
       // 升级中（createRegion.upgrade）或已加入行动列表尚未结算的区域升级
@@ -938,7 +938,7 @@ export class GridPanel {
       for (const bKey of Object.keys(buildings)) {
         const bObj = BUILDING?.[bKey];
         this.createListItem(bObj?.name ?? bKey, null, currentY, null, bObj, isPendingRemove ? 'removing' : null,
-          { off: game.isGarrisonManualOff(this.data, this.gridId, 'building', bKey) });
+          { off: game.isGarrisonManualOff(this.data, this.gridId, 'building', bKey), raceBonus: this._raceBuildingBonusText(bKey) });
         currentY += 40;
       }
     }
@@ -1129,6 +1129,21 @@ export class GridPanel {
     this.tooltipContainer.setVisible(true);
   }
 
+  /** 种族给这个区域的额外产出，悬浮详情里用：如“种族加成（复苏古人 · 灵宗）：魔石+1”；没有返回 null */
+  _raceRegionBonusText(regionKey) {
+    return this._raceBonusText(getRaceRegionIncome(this.data.race, this.data.subRace, regionKey));
+  }
+
+  /** 种族给这个建筑的额外产出，悬浮详情里用；没有返回 null */
+  _raceBuildingBonusText(buildingKey) {
+    return this._raceBonusText(getRaceBuildingIncome(this.data.race, this.data.subRace, buildingKey));
+  }
+
+  _raceBonusText({ income, sources }) {
+    const parts = Object.entries(income).filter(([, n]) => n).map(([res, n]) => `${get.translation(res)}${n > 0 ? '+' : ''}${n}`);
+    return parts.length ? `种族加成（${sources.join('、')}）：每回合${parts.join('，')}` : null;
+  }
+
   // 修改了入参，增加 tooltipData 用于接收区域特有数据，status='removing' 时显示拆除状态
   // opts.off：该区域 / 建筑的驻扎被玩家手动关闭 → 行右侧加圆圈“关”，悬浮详情第一行最右边加红色“已关闭”
   createListItem(nameStr, countdown, y, borderColor, tooltipData, status, opts = {}) {
@@ -1164,6 +1179,7 @@ export class GridPanel {
             }
           });
         }
+        if (opts.raceBonus) ttStr += `· ${opts.raceBonus}\n`;
 
         // 计算全局绝对坐标 (此时 nameText 的 x 是绝对横坐标)
         const globalX = nameText.x + nameText.width / 2;
@@ -1302,7 +1318,7 @@ export class GridPanel {
     const race = this.data.race;
     const raceConfig = RACES[race];
     // 基础单元资源消耗（每个人口的单价）
-    const baseBreeding = { ...(raceConfig?.breeding ?? { food: 1 }) };
+    const baseBreeding = { ...(raceConfig?.breeding ?? { food: 2 }) };
 
     // ── 收集该城池所有已建成建筑和区域的 onBreed trigger ──────────────
     // trigger 可返回：

@@ -175,17 +175,17 @@ export const MILITARY_SKILL = {
     level: 3,
     des: '瞬移到目标身后，对目标进行一次无视护甲的攻击，额外造成4×魔法攻击的魔法伤害并对目标施加4轮【诅咒】，对目标周围至多4个其他角色造成2×魔法攻击的溅射伤害。',
     cost: { mana: 4 },
-    effect: 12, // 复合技能（无视护盾+溅射），收益比普通技能更高
+    effect: 12, // 复合技能（无视护甲+溅射），收益比普通技能更高
     term: {
       buff: [2],
       dam_3: true, // 溅射伤害（之前误写成了 dam_4 折返伤害）
     },
     /**
-     * "选择任意目标 + 无视护盾 + 按站位溅射相邻单位 + 施加诅咒"的复合技能。
+     * "选择任意目标 + 无视护甲 + 按站位溅射相邻单位 + 施加诅咒"的复合技能。
      * - "瞬移到目标身后"：表现为可以选择任意存活敌方作为目标（不受站位限制），
      *   施法者自己的站位不变
      * - 目标不受限制，可选任意存活敌方（不像普通攻击限定顺位最大者）
-     * - 对主目标：“一次无视护盾的攻击”= 一次完整的普通攻击伤害（物理攻击+魔法攻击），
+     * - 对主目标：“一次无视护甲的攻击”= 一次完整的普通攻击伤害（物理攻击+魔法攻击），
      *   “额外造成4×魔法攻击的魔法伤害”= 在这次攻击基础上再叠加的部分（不是取代基础伤害）
      * - 诅咒：对主目标施加 4 轮【诅咒】状态（MILITARY_BUFF key = 2，与 military_buff.js
      *   保持一致；效果本身——技能消耗魔力翻倍、40%概率被转为普攻——由 BattleSystem
@@ -334,10 +334,10 @@ export const MILITARY_SKILL = {
   magic_fire_lv2_1: {
     name: '火墙术',
     type: 'initiative',
-    des: '对己方站位最靠前的目标使用，令目标增加1×自身魔法攻击的护盾。',
+    des: '对己方站位最靠前的目标使用，令目标增加1×自身魔法攻击的护甲。',
     level: 2,
     cost: { mana: 1 },
-    effect: 4, // 同为护盾类技能，和寒冰盾(magic_ice_lv1_1)同一档；之前漏填会导致AI永远选不到这个技能
+    effect: 4, // 同为护甲类技能，和寒冰盾(magic_ice_lv1_1)同一档；之前漏填会导致AI永远选不到这个技能
     // 目标固定为"己方站位最靠前的存活单位"，不需要玩家/AI 手动选择，
     // 技能函数内部自己从施法者所在的站位队列（player.owner.troops）里找
     targeting: {
@@ -351,7 +351,7 @@ export const MILITARY_SKILL = {
       const magicAtk = player.stats?.spell_attack ?? 0;
       const bonus = Math.round(magicAtk);
       player.grantArmor(target, bonus);
-      player.log(`${player.displayName}施展火墙术，为${target.displayName}增加了${bonus}点护盾`);
+      player.log(`${player.displayName}施展火墙术，为${target.displayName}增加了${bonus}点护甲`);
       return { physical: 0, magic: 0 }; // 没有造成伤害
     },
   },
@@ -1014,7 +1014,7 @@ export const MILITARY_SKILL = {
   mutation_nether_lv2_1: {
     name: '暗影结界',
     type: 'initiative',
-    des: '令自身及己方站位最靠前的目标获得等同于2×自身魔法攻击的护盾。',
+    des: '令自身及己方站位最靠前的目标获得等同于2×自身魔法攻击的护甲。',
     level: 2,
     cost: { mana: 2 },
     // 自己站在最前面（护甲翻倍给自己）时更高；最前面的单位没有护甲时再加 1
@@ -1037,7 +1037,7 @@ export const MILITARY_SKILL = {
       if (allyFront) grants.set(allyFront, (grants.get(allyFront) ?? 0) + amount);
       grants.forEach((value, t) => {
         const got = player.grantArmor(t, value);
-        if (got > 0) player.log(`${player.displayName}施展暗影结界，${t.displayName}获得了${got}点护盾`);
+        if (got > 0) player.log(`${player.displayName}施展暗影结界，${t.displayName}获得了${got}点护甲`);
       });
       return { physical: 0, magic: 0 };
     },

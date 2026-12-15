@@ -2,7 +2,7 @@ import { get } from '../system/i18n.js';
 import { saveSystem } from '../system/saveSystem.js';
 import { REGION } from '../data/region.js';
 import { BUILDING } from '../data/building.js';
-import { RACES, applyRaceCostMods } from '../data/race.js';
+import { RACES, applyRaceCostMods, getRaceRegionIncome, getRaceBuildingIncome } from '../data/race.js';
 
 // ═══════════════════════════════════════════════════
 // 驻扎人口
@@ -260,7 +260,7 @@ export const game = {
     return null;
   },
 
-  /** 种族繁育单价（race.breeding 经种族 breed 修正，允许小数），如人类 { food: 1 }、巨人 { food: 2 } */
+  /** 种族繁育单价（race.breeding 经种族 breed 修正），如人类 { food: 2 }、元灵 { mine: 1, culture: 1 } */
   getBreedUnitCost(saveData, gridId) {
     const base = { ...(RACES[saveData?.race]?.breeding ?? {}) };
     return applyRaceCostMods(
@@ -510,6 +510,11 @@ export const game = {
       const region = grid.region;
       if (!region) continue;
       if (!this.isGarrisonActive(saveData, gridKey, 'region')) continue;
+      // 种族给这个区域的额外产出（race.js 的 region_income，如复苏古人 · 灵宗：灵田、灵脉魔石 +1）
+      const raceBonus = getRaceRegionIncome(saveData?.race, saveData?.subRace, region).income;
+      for (const [res, value] of Object.entries(raceBonus)) {
+        if (res in total) total[res] += value;
+      }
       const effect = REGION?.[region]?.effect?.turn;
       if (!effect) continue;
       for (const [res, value] of Object.entries(effect)) {
@@ -525,6 +530,11 @@ export const game = {
       for (const [buildingKey, built] of Object.entries(grid.buildings ?? {})) {
         if (!built) continue;
         if (!this.isGarrisonActive(saveData, gridKey, 'building', buildingKey)) continue;
+        // 种族给这个建筑的额外产出（race.js 的 building_income，如复苏古人 · 武宗：风水宝鼎文化 +3）
+        const raceBonus = getRaceBuildingIncome(saveData?.race, saveData?.subRace, buildingKey).income;
+        for (const [res, value] of Object.entries(raceBonus)) {
+          if (res in total) total[res] += value;
+        }
         const effect = BUILDING?.[buildingKey]?.effect?.turn;
         if (!effect) continue;
         for (const [res, value] of Object.entries(effect)) {

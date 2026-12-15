@@ -386,9 +386,11 @@ export class SaveCreateScene extends Phaser.Scene {
    * 按“每行最多 maxChars 个字符”手动换行（中文没有空格，不能依赖 Phaser 的 wordWrap）。
    * 汉字、标点、数字、字母都计入字数，每行严格不超过 maxChars。
    * 换行规则：
-   *  - 原文里的空格（半角/全角）和 \n 都视为强制换行，空格本身不显示；
+   *  - 分号“；”后面强制换行（种族描述每一条效果之间用“；”隔开，一条一行，分号留在行尾）；
+   *  - 原文里的空格（半角/全角）和 \n 也视为强制换行，空格本身不显示；
    *  - 避头：标点不能出现在行首，遇到时把上一行末尾的字符一并挪到下一行；
-   *  - 避尾：开括号/开引号（（《“ 等）不能出现在行尾，遇到时挪到下一行行首。
+   *  - 避尾：开括号/开引号（（《“ 等）不能出现在行尾，遇到时挪到下一行行首；
+   *  - 一条放不下要折成几行时，各行长度尽量平均，避免最后一行只剩“派；”“+1。”这样的一两个字。
    */
   wrapText(text, maxChars) {
     const NO_HEAD = new Set('，。、；：！？）》」』】”’,.;:!?)]}…—·～~');
@@ -396,15 +398,17 @@ export class SaveCreateScene extends Phaser.Scene {
     const lines = [];
 
     // 先按换行符和空格切成片段，每个片段单独按字数折行
-    String(text ?? '').split(/[\n \u3000]+/).forEach(paragraph => {
+    String(text ?? '').split(/(?<=；)|[\n \u3000]+/).forEach(paragraph => {
       const chars = Array.from(paragraph);
       if (chars.length === 0) {
         lines.push('');
         return;
       }
+      // 平均行宽：这一条至少要几行，就按几行平分字数（不会超过 maxChars）
+      const width = Math.ceil(chars.length / Math.ceil(chars.length / maxChars));
       let i = 0;
       while (i < chars.length) {
-        let end = Math.min(i + maxChars, chars.length);
+        let end = Math.min(i + width, chars.length);
 
         if (end < chars.length) {
           // 避头：下一行首字是标点/空格 -> 本行回退，让前一个字符陪它一起去下一行
@@ -1029,7 +1033,8 @@ export class SaveCreateScene extends Phaser.Scene {
       // 根据 selectedEffects 设置对应的值为 true
       trait: this.selectedEffects.includes('trait'),
       troop: this.selectedEffects.includes('troop'),
-      region: this.selectedEffects.includes('region')
+      // 塔罗牌选中的效果：特性 / 特兵 / 特区（特区存成 district，和 saveSystem 的存档模板一致）
+      district: this.selectedEffects.includes('region')
     };
 
     try {

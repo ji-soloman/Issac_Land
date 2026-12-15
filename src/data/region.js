@@ -203,6 +203,10 @@ export const REGION = {
       const techOK = tech.farming_2 === true;
       return terrainOK && techOK;
     },
+    // 虚海渡人用【血池】取代牧场，看不到也建不了普通牧场（已经建好的不受影响）
+    special({ race }) {
+      return race != 'voidwalker';
+    },
     category: {
       pasture: true,
     },
@@ -211,7 +215,7 @@ export const REGION = {
   },
   blood_pool: {
     name: '血池',
-    terrainInfo: '山脉，丘陵',
+    terrainInfo: '任意',
     effect_info: '每回合食物+3，野兽人口+5；畜牧槽位+2',
     requireInfo: '解锁科技【驯化】',
     special_info: '虚海渡人的专属牧场',
@@ -225,10 +229,9 @@ export const REGION = {
         food: 3,
       }
     },
+    // 任意地形都能建，只要求科技【驯化】
     canBuild({ grid, tech }) {
-      const terrainOK = ['land', 'hills'].includes(grid.terrain);
-      const techOK = tech.farming_2 === true;
-      return terrainOK && techOK;
+      return tech.farming_2 === true;
     },
     special({ race }) {
       return race == 'voidwalker';
