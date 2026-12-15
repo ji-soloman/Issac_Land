@@ -552,6 +552,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     //// 临时测试模板
+    // 把当前存档设为 GM 存档：取消下面这行的注释，进一次游戏（会自动存档），再注释回去。
+    // 之后这个存档左下角就会出现 GM 面板；saveData.gm 只会在 true / false 之间切换，不会再被删掉。
+    // this.saveData.gm ??= true; saveSystem.save();
 
     /// 测试结束
   }
@@ -576,12 +579,19 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ── GM 面板（调试用）────────────────────────────────
+  // 只有存档里有 gm 这一项（saveData.gm，true 或 false 都算）才会出现，普通玩家的存档没有这一项、看不到面板。
+  // 这一项只能在代码里加（见 initWorld 里的说明），游戏里没有任何入口能加上；
+  // 面板上【成为GM / 移除GM】只是把 saveData.gm 在 true / false 之间切换，不会删掉这一项。
+  // saveData.gm === true 时才有 GM 权限（仓库显示全部物品、兵种 / 区域 / 建筑不限种族、副本不限时代等），
+  // 为 false 时和普通玩家一样（方便用 GM 存档测试普通玩家的效果），但面板还在，可以随时再打开。
   // 屏幕左下角的常驻小面板，前两个按钮都可以【空行动】直接进入下个回合：
   //   · 进入下个回合（计入回合）    完整结算，回合数 +1（等同玩家点“下一回合”，只是不要求有行动）
   //   · 进入下个回合（不计入回合）  完整结算（收入、各种倒计时、时代判定都照常），但回合数不 +1
   // 成为GM 之后会多出【发放道具】按钮（只有 GM 模式下显示），可以把指定数量的道具直接发到仓库。
   // 位置想调整只改 GM_PANEL_MARGIN；面板在各系统全屏界面（深度 1000+）之下，打开那些界面时点不到。
   createGmPanel() {
+    // 存档里没有 gm 这一项：普通玩家，不显示 GM 面板
+    if (!this.saveData || !Object.prototype.hasOwnProperty.call(this.saveData, 'gm')) return;
     const W = 220, BTN_H = 30, GAP = 8, PAD = 10, TITLE_H = 22, GM_PANEL_MARGIN = 12;
     // 面板高度随按钮数变化：普通 4 个，GM 模式下多【发放道具】【读取玩家存档】两个
     const calcH = (n) => PAD + TITLE_H + n * BTN_H + (n - 1) * GAP + PAD;
@@ -626,7 +636,7 @@ export class GameScene extends Phaser.Scene {
     const GM_ON_COLOR = 0x8e44ad, GM_OFF_COLOR = 0x7f8c8d;
     const gmBtn = addBtn(3, this.saveData.gm === true ? '移除GM' : '成为GM',
       this.saveData.gm === true ? GM_OFF_COLOR : GM_ON_COLOR, () => {
-        this.saveData.gm = !(this.saveData.gm === true);
+        this.saveData.gm = !(this.saveData.gm === true); // 只在 true / false 之间切换，不删除这一项
         const isGm = this.saveData.gm === true;
         gmBtn.txt.setText(isGm ? '移除GM' : '成为GM');
         gmBtn.btn.setFillStyle(isGm ? GM_OFF_COLOR : GM_ON_COLOR, 1);
