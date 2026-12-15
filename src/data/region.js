@@ -1,3 +1,27 @@
+// ── 按种族区分可建地形的区域 ─────────────────────────────
+// 每个区域各写一份：{ 种族key: [地形key], default: 其他种族 }。农田和住宅区目前内容一样，但各自独立，改一个不影响另一个。
+// 农田：人鱼只能建在水域；矮人额外可以建在山脉；其他种族是平原、森林、丘陵
+const FARM_TERRAINS = {
+  merfolk: ['coastal', 'river', 'neritic', 'ocean'],
+  dwarf: ['land', 'forest', 'hills', 'mountain'],
+  default: ['land', 'forest', 'hills'],
+};
+// 住宅区：人鱼只能建在水域；矮人额外可以建在山脉；其他种族是平原、森林、丘陵
+const LIVING_TERRAINS = {
+  merfolk: ['coastal', 'river', 'neritic', 'ocean'],
+  dwarf: ['land', 'forest', 'hills', 'mountain'],
+  default: ['land', 'forest', 'hills'],
+};
+const TERRAIN_NAME = { land: '平原', forest: '森林', hills: '丘陵', mountain: '山脉', coastal: '海岸', river: '河流', neritic: '浅海', ocean: '深海' };
+/** 从上面某张表里取这个种族的可建地形 */
+function raceTerrains(table, race) {
+  return table[race] ?? table.default;
+}
+/** 地形 key 列表 → “平原，森林，丘陵” */
+function terrainNames(list) {
+  return list.map(t => TERRAIN_NAME[t] ?? t).join('，');
+}
+
 export const REGION = {
   main: {
     name: '主城区',
@@ -18,7 +42,10 @@ export const REGION = {
   },
   living: {
     name: '住宅区',
-    terrainInfo: '丘陵，平原，沙漠，森林（矮人可山脉）',
+    // 可建地形见文件顶部 LIVING_TERRAINS
+    terrainInfo({ race } = {}) {
+      return terrainNames(raceTerrains(LIVING_TERRAINS, race));
+    },
     effect_info: '住房+6，加工品槽位+1，奇观槽位+1',
     effect: {
       normal: {
@@ -28,11 +55,7 @@ export const REGION = {
       }
     },
     canBuild({ grid, race }) {
-      const baseTerrains = ['hills', 'land', 'forest', 'desert'];
-      if (race === 'dwarf') {
-        baseTerrains.push('mountain');
-      }
-      return baseTerrains.includes(grid.terrain);
+      return raceTerrains(LIVING_TERRAINS, race).includes(grid.terrain);
     },
     category: {
       living: true,
@@ -42,7 +65,10 @@ export const REGION = {
   },
   farm: {
     name: '农田',
-    terrainInfo: '平原，森林',
+    // 可建地形见文件顶部 FARM_TERRAINS
+    terrainInfo({ race } = {}) {
+      return terrainNames(raceTerrains(FARM_TERRAINS, race));
+    },
     effect_info: '每回合食物+5；农作物槽位+1',
     effect: {
       normal: {
@@ -52,8 +78,8 @@ export const REGION = {
         food: 5,
       }
     },
-    canBuild({ grid }) {
-      return ['land', 'forest'].includes(grid.terrain);
+    canBuild({ grid, race }) {
+      return raceTerrains(FARM_TERRAINS, race).includes(grid.terrain);
     },
     special({ race }) {
       return race != 'ancient';
@@ -333,7 +359,7 @@ export const REGION = {
   },
   primitive_tribe: {
     name: '原始部落',
-    terrainInfo: '平原，森林',
+    terrainInfo: '平原，森林，丘陵',
     effect_info: '每回合食物+3，矿石+1，文化+2；住房+2，农作物槽位+2',
     special_info: '人类专属的农田特区',
     effect: {
@@ -348,7 +374,7 @@ export const REGION = {
       },
     },
     canBuild({ grid }) {
-      return ['land', 'forest'].includes(grid.terrain);
+      return ['land', 'forest', 'hills'].includes(grid.terrain);
     },
     special({ race }) {
       return race == 'human';

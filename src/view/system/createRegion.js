@@ -367,7 +367,10 @@ export class CreateRegion {
     }
 
     // 地形要求
-    const terrainStr = config.terrainInfo || '任意';
+    // terrainInfo 可以是文字，也可以是 ({ race }) => 文字（如人鱼的农田只能建在水域）
+    const terrainStr = (typeof config.terrainInfo === 'function'
+      ? config.terrainInfo({ race: this.data.race })
+      : config.terrainInfo) || '任意';
     const terrainText = this.scene.add.text(centerX, currentY, `适用地形:\n${terrainStr}`, {
       fontSize: '18px', color: '#aaddff', align: 'center', lineSpacing: 8,
       wordWrap: { width: textWrapWidth, useAdvancedWrap: true }, padding: { top: 4 },
