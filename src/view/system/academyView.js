@@ -111,6 +111,20 @@ function getSkillLevelInfo(skillKey) {
   return _skillLevelInfoCache[skillKey] ?? null;
 }
 
+/**
+ * 学习 skillKey 要求先学会的等级：同分支里比它低、且配置了技能的最近一级。
+ * 分支里有空着的等级时往下找，例如幽冥之术只有 2 级和 4 级技能：4 级的前置是 2 级，
+ * 2 级下面没有技能就没有前置。返回 null = 没有前置。
+ */
+function getSkillPrereqLevel(skillKey) {
+  const info = getSkillLevelInfo(skillKey);
+  if (!info || info.level <= 1) return null;
+  const skillMap = ACADEMY_SKILL?.[info.schoolKey]?.category?.[info.catKey]?.skill ?? {};
+  const lowerLevels = Object.keys(skillMap).map(Number)
+    .filter(lv => lv < info.level && (skillMap[lv] ?? []).length > 0);
+  return lowerLevels.length > 0 ? Math.max(...lowerLevels) : null;
+}
+
 if (!military.meetsSkillPrereq) {
   /**
    * 兵组是否满足学习 skillKey 的前置条件。UI（showLearnUnitPicker）和数据层
@@ -118,9 +132,10 @@ if (!military.meetsSkillPrereq) {
    * 真正兜底拦截的判断在 learnSkill 里。
    */
   military.meetsSkillPrereq = function (soldier, skillKey) {
+    const prereqLevel = getSkillPrereqLevel(skillKey);
+    if (prereqLevel == null) return true; // 没有前置（1 级技能 / 下面没有配置技能的等级 / 查不到配置）
     const info = getSkillLevelInfo(skillKey);
-    if (!info || info.level <= 1) return true; // 1 级技能，或者查不到所属分支/等级（配置异常兜底），不设前置
-    const prevLevelKeys = ACADEMY_SKILL?.[info.schoolKey]?.category?.[info.catKey]?.skill?.[info.level - 1] ?? [];
+    const prevLevelKeys = ACADEMY_SKILL?.[info.schoolKey]?.category?.[info.catKey]?.skill?.[prereqLevel] ?? [];
     return prevLevelKeys.some(k => military.hasLearnedSkill(soldier, k));
   };
 }
@@ -1506,7 +1521,7 @@ export class AcademySkillProgressViewer {
     this._closePicker();
 
     const skill = MILITARY_SKILL[skillKey];
-    const skillLevel = getSkillLevelInfo(skillKey)?.level ?? null;
+    const prereqLevel = getSkillPrereqLevel(skillKey); // 前置等级（跳过没有技能的空等级）
     const candidates = Object.entries(this.saveData.military ?? {})
       .filter(([, soldier]) => !military.hasLearnedSkill(soldier, skillKey));
 
@@ -1580,7 +1595,7 @@ export class AcademySkillProgressViewer {
         const subEl = document.createElement('div');
         subEl.textContent = eligible
           ? `等级 ${soldier.level ?? 1}`
-          : `需要先学会本分支任意一个 ${skillLevel != null ? skillLevel - 1 : '上一'}级技能`;
+          : `需要先学会本分支任意一个 ${prereqLevel ?? '上一'}级技能`;
         subEl.style.cssText = `font-size:12px; color:${eligible ? THEME.textSecondary : THEME.danger}; margin-top:2px;`;
         row.appendChild(nameEl);
         row.appendChild(subEl);
@@ -1588,7 +1603,7 @@ export class AcademySkillProgressViewer {
         row.addEventListener('click', () => {
           if (dragMoved) return; // 拖拽经过这一行时不要顺带触发学习
           if (!eligible) {
-            game.showTips(this.scene, `${unitName} 还不满足学习条件：需要先学会本分支任意一个 ${skillLevel != null ? skillLevel - 1 : '上一'}级技能`);
+            game.showTips(this.scene, `${unitName} 还不满足学习条件：需要先学会本分支任意一个 ${prereqLevel ?? '上一'}级技能`);
             return;
           }
           // 双重保险：学习按钮理论上在没有学院区/特区时已经不可点（见 showSkillDetail），

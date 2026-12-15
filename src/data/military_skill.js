@@ -27,6 +27,37 @@ function behindOf(target) {
   const t = idx === -1 ? null : lineup[idx + 1];
   return t && t.isAlive?.() ? t : null;
 }
+// 目标身后的至多 n 个存活目标（站位队列里依次往后数，跳过已阵亡的）
+function behindN(target, n) {
+  const lineup = target?.owner?.troops ?? [];
+  const idx = lineup.indexOf(target);
+  if (idx === -1) return [];
+  return lineup.slice(idx + 1).filter(t => t?.isAlive?.()).slice(0, n);
+}
+// 伤害拆分每一项乘以 factor 后四舍五入
+function scaleDmg(dmg, factor) {
+  const out = {};
+  for (const [k, v] of Object.entries(dmg ?? {})) out[k] = Math.round((v ?? 0) * factor);
+  return out;
+}
+// ── AI 动态收益（effect 函数）用的小工具 ──
+// 当前体力比例（0~1）
+function hpRatio(t) {
+  const max = t?.maxHp ?? t?.stats?.hp ?? 0;
+  return max > 0 ? Math.max(0, (t.currentHp ?? 0) / max) : 0;
+}
+// 一次攻击的总伤害（不算对方防御，粗略估算用）
+function attackTotal(player) {
+  return Object.values(attackDmg(player)).reduce((sum, v) => sum + (v || 0), 0);
+}
+// 估计 dmg 点伤害能不能打死目标（体力 + 护甲 都要打穿，不算防御和增减伤）
+function canKill(target, dmg) {
+  return (target?.currentHp ?? 0) + (target?.currentArmor ?? 0) <= dmg;
+}
+// 从数组里随机取一个
+function pickRandom(list) {
+  return list.length > 0 ? list[Math.floor(Math.random() * list.length)] : null;
+}
 // 敌方存活兵组按站位从前到后排列（多路时同一站位下标的放在一起，路的顺序不变）
 function enemiesByStation(player) {
   return player.getEnemies()
@@ -35,6 +66,15 @@ function enemiesByStation(player) {
     .map(e => e.t);
 }
 
+/**
+ * 技能字段 effect —— AI 选择行动用的收益值，AI 每回合在负担得起、有目标的行动里选 effect 最高的
+ * （普通攻击固定是 1）。两种写法：
+ *   effect: 9,                                  // 固定收益
+ *   effect(player, ctx) { return ...; },        // 按场上情况动态计算，返回数字
+ * ctx = { candidates, enemies, allies, battle, round }（见 battleSystem.js 的 _resolveSkillEffect）
+ * 例：敌人越多收益越高
+ *   effect(player, { enemies }) { return 4 + enemies.length * 2; },
+ */
 export const MILITARY_SKILL = {
   explore_terrain: {
     name: '探索地区',
@@ -249,7 +289,6 @@ export const MILITARY_SKILL = {
       // 溅射：终点前后各1个相邻兵组，12点魔法伤害
       player.getNearbyTroops(endTarget, 1)
         .forEach(t => player.dealDamage(t, { physical: 0, magic: 12 }));
-
       // 回程（折返）：路径上的目标按原顺序倒序再次各受到 20 点物理伤害
       [...pathTargets].reverse().forEach(t => player.dealDamage(t, { physical: 20, magic: 0 }));
 
@@ -621,6 +660,47 @@ export const MILITARY_SKILL = {
       return dmg;
     },
   },
+  mutation_devil_lv4_1: {
+    name: '百鬼夜行',
+    type: 'initiative',
+    des: '攻击任意1个目标，清除其【嘲讽】状态并令其进入【诅咒】和【衰弱】状态；令敌方体力最多（若同时存在多名则随机1名）的角色进入【恐惧】状态，持续2轮。',
+    level: 4,
+    cost: { mana: 4 },
+    // 敌方有嘲讽单位时（能清掉嘲讽）更高
+    effect(player, { enemies }) {
+      return enemies.some(t => t.hasBuff?.(20)) ? 12 : 8;
+    },
+    term: {
+      buff: [20, 2, 9, 6],
+    },
+    /**
+     * 1. 对选中的目标做一次攻击（一次攻击，含三元 / 元素 / 酸毒）；
+     * 2. 目标还活着：清除它的【嘲讽】(20)，令其进入 2 轮【诅咒】(2) 和【衰弱】(9)；
+     * 3. 攻击结算后，敌方当前体力最多的存活兵组（并列随机 1 名）进入 2 轮【恐惧】(6)。
+     * 第 3 步和目标是谁无关，可能就是刚才被攻击的那个。
+     */
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      player.dealDamage(target, dmg);
+
+      if (target.isAlive?.()) {
+        player.removeBuff(target, 20);
+        player.applyBuff(target, 2, 2);
+        player.applyBuff(target, 9, 2);
+      }
+
+      const enemies = player.getEnemies();
+      if (enemies.length > 0) {
+        const maxHp = Math.max(...enemies.map(t => t.currentHp ?? 0));
+        const top = enemies.filter(t => (t.currentHp ?? 0) === maxHp);
+        const pick = top[Math.floor(Math.random() * top.length)];
+        player.applyBuff(pick, 6, 2);
+      }
+      return dmg;
+    },
+  },
   lightning_lv1_1: {
     name: '闪电链',
     type: 'initiative',
@@ -665,7 +745,56 @@ export const MILITARY_SKILL = {
   },
   lightning_lv3_1: {
     name: '惊雷',
-    level: 3
+    type: 'initiative',
+    des:'令自身进入3轮【引雷】状态。',
+    cost:{mana:2},
+    level: 3,
+    // 引雷每轮掉 1/8 最大生命：自己体力充足时才值得开，已经有引雷就不再开
+    effect(player) {
+      if (player.hasBuff?.(18)) return 0;
+      return hpRatio(player) >= 0.6 ? 5 : 1;
+    },
+    term: {
+      buff: [18],
+    },
+    targeting: {
+      auto: true,
+    },
+    skill(player) {
+      player.applyBuff(player, 18, 3);
+      return { physical: 0, magic: 0 };
+    },
+  },
+  lightning_lv4_1: {
+    name: '极电千鸟',
+    type: 'initiative',
+    des: '对任意目标造成2×魔法攻击的魔法伤害，然后随机向其他目标弹射，最多命中5个目标，每次弹射伤害降低20%，若击杀目标则该次弹射伤害不降低。',
+    cost:{mana:4},
+    level: 4,
+    // 能弹到的目标越多越高（最多 5 个）
+    effect(player, { enemies }) {
+      return 5 + Math.min(5, enemies.length) * 1.5;
+    },
+    /**
+     * 先打选中的目标，然后每次随机弹到一个还没被这道闪电打过的敌方存活目标，最多一共命中 5 个。
+     * 每弹一次伤害在上一次的基础上 ×0.8；上一次把目标打死了，这一次就不降低。
+     */
+    skill(player, targets) {
+      const first = targets[0];
+      if (!first) return { physical: 0, magic: 0 };
+      const base = { physical: 0, magic: Math.round((player.stats?.spell_attack ?? 0) * 2) };
+      const hit = new Set();
+      let target = first;
+      let magic = base.magic;
+      for (let i = 0; i < 5 && target; i++) {
+        hit.add(target);
+        player.dealDamage(target, { magic: Math.round(magic) });
+        const killed = !target.isAlive?.();
+        if (!killed) magic *= 0.8;
+        target = pickRandom(player.getEnemies().filter(t => !hit.has(t)));
+      }
+      return base;
+    },
   },
   wind_lv1_1: {
     name: '疾风刃',
@@ -733,7 +862,25 @@ export const MILITARY_SKILL = {
   },
   wind_lv4_1: {
     name: '罗天剑舞',
+    type: 'initiative',
+    des:'随机攻击敌方存活目标5次，每次攻击造成20%的伤害并额外造成4点魔法伤害。同一目标可以被多次命中。',
     level: 4,
+    cost: { mana: 4 },
+    effect: 10,
+    targeting: {
+      auto: true,
+    },
+    /** 每次：一次攻击的 20%（各类型分别四舍五入）+ 4 点魔法伤害，目标每次都从敌方存活兵组里重新随机 */
+    skill(player) {
+      const dmg = scaleDmg(attackDmg(player), 0.2);
+      dmg.magic = (dmg.magic ?? 0) + 4;
+      for (let i = 0; i < 5; i++) {
+        const target = pickRandom(player.getEnemies());
+        if (!target) break;
+        player.dealDamage(target, dmg);
+      }
+      return dmg;
+    },
   },
   mutation_blood_lv1_1: {
     name: '血刺',
@@ -755,19 +902,45 @@ export const MILITARY_SKILL = {
     name: '血契',
     type: 'initiative',
     level: 2,
-    des: '令至多3名目标进入【衰弱】状态，持续4轮。',
-    cost: { mana: 1 }, // 描述未写消耗，按2级技能暂定
-    effect: 5,
+    des: '对任意目标造成4点魔法伤害，并令自身与其同时进入2轮【嘲讽】状态。',
+    cost: { mana: 2 },
+    // 按顺序判断：
+    //   敌方已经有嘲讽单位（只能打嘲讽单位，选不了后排）→ 0.4
+    //   自己已经在嘲讽状态（再进入嘲讽没有额外代价）→ 6
+    //   自己体力低于 50%（不适合再吸引火力，比普通攻击还低）→ 0.5
+    //   其他 → 5
+    effect(player, { enemies }) {
+      if (enemies.some(t => t.hasBuff?.(20))) return 0.4;
+      if (player.hasBuff?.(20)) return 6;
+      return hpRatio(player) < 0.5 ? 0.5 : 5;
+    },
     term: {
-      buff: [9],
+      buff: [20],
     },
-    // "至多3名"：可以选择1~3个敌方目标
-    targeting: {
-      count: [1, 3],
+    /**
+     * AI 选目标：优先体力比例低、站位靠后的目标（让后排脆皮也被迫嘲讽、暴露出来）。
+     * 评分 = (1 - 体力比例) + 站位靠后程度（0~1，最后一个是 1）；分数相同随机。
+     */
+    aiSelectTargets(player, candidates) {
+      const score = (t) => {
+        const lineup = (t.owner?.troops ?? []).filter(x => x.isAlive?.());
+        const idx = lineup.indexOf(t);
+        const back = lineup.length > 1 && idx >= 0 ? idx / (lineup.length - 1) : 0;
+        return (1 - hpRatio(t)) + back;
+      };
+      const best = Math.max(...candidates.map(score));
+      return [pickRandom(candidates.filter(t => score(t) === best))];
     },
+    // 单目标（默认选 1 个敌方目标，受对方嘲讽约束）
     skill(player, targets) {
-      (targets ?? []).forEach(t => player.applyBuff(t, 9, 4));
-      return { physical: 0, magic: 0 }; // 没有造成伤害
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = { physical: 0, magic: 4 };
+      player.dealDamage(target, dmg);
+      // 自身和目标都进入 2 轮【嘲讽】（buff 20）；已经是永久嘲讽的不会被缩短（applyBuff 取较大值）
+      player.applyBuff(player, 20, 2);
+      if (target.isAlive?.()) player.applyBuff(target, 20, 2);
+      return dmg;
     },
   },
   mutation_blood_lv3_1: {
@@ -795,7 +968,147 @@ export const MILITARY_SKILL = {
   },
   mutation_blood_lv4_1: {
     name: '血海',
+    type: 'initiative',
+    des:'对敌方所有目标造成2×魔法攻击的魔法伤害，并将造成伤害的30%转化为己方所有存活兵组的生命恢复，平均分配（向下取整）。',
     level: 4,
+    cost: { mana: 4 },
+    // 敌人越多越高；己方有人体力低于 70% 时（吸血回复更有用）再加 2
+    effect(player, { enemies, allies }) {
+      const hurt = allies.some(t => hpRatio(t) < 0.7);
+      return 4 + enemies.length * 2 + (hurt ? 2 : 0);
+    },
+    targeting: {
+      auto: true,
+    },
+    /** 造成伤害按每次 dealDamage 实际结算的总伤害（含被护甲挡掉的部分）相加，30% 向下取整后平分给己方存活兵组（每份向下取整） */
+    skill(player) {
+      const dmg = { physical: 0, magic: Math.round((player.stats?.spell_attack ?? 0) * 2) };
+      let total = 0;
+      [...player.getEnemies()].forEach(t => { total += player.dealDamage(t, dmg)?.total ?? 0; });
+      const allies = player.getAllies();
+      const each = allies.length > 0 ? Math.floor(Math.floor(total * 0.3) / allies.length) : 0;
+      if (each > 0) allies.forEach(t => player.healHp(t, each));
+      return dmg;
+    },
+  },
+  // ── 邪典 · 幽冥之术 ──
+  mutation_nether_lv1_1: {
+    name: '幽冥冲击',
+    type: 'initiative',
+    des: '对目标造成1×魔法攻击的魔法伤害。如果目标处于弱化或控制类异常状态，则改为造成2×魔法攻击的魔法伤害。',
+    level: 1,
+    cost: { mana: 1 }, // 描述未写消耗，按1级技能暂定
+    // 能打到处于弱化 / 控制类状态的目标时伤害翻倍，收益更高
+    effect(player, { candidates }) {
+      return candidates.some(t => t.hasBuffType?.(['weaken', 'control'])) ? 7 : 4;
+    },
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const rate = target.hasBuffType?.(['weaken', 'control']) ? 2 : 1;
+      const dmg = { physical: 0, magic: Math.round((player.stats?.spell_attack ?? 0) * rate) };
+      player.dealDamage(target, dmg);
+      return dmg;
+    },
+  },
+  mutation_nether_lv2_1: {
+    name: '暗影结界',
+    type: 'initiative',
+    des: '令自身及己方站位最靠前的目标获得等同于2×自身魔法攻击的护盾。',
+    level: 2,
+    cost: { mana: 2 },
+    // 自己站在最前面（护甲翻倍给自己）时更高；最前面的单位没有护甲时再加 1
+    effect(player) {
+      const front = (player.owner?.troops ?? []).find(t => t.isAlive?.());
+      const base = front === player ? 6 : 4;
+      return base + ((front?.currentArmor ?? 0) <= 0 ? 1 : 0);
+    },
+    targeting: {
+      auto: true,
+    },
+    /**
+     * 加普通护甲（和火墙术一样，不会消失）。自身和己方站位最靠前的目标各加一份；
+     * 自己就站在最前面时，两份合在一起一次加给自己（数量翻倍，战斗记录只写一条）。
+     */
+    skill(player) {
+      const amount = Math.round((player.stats?.spell_attack ?? 0) * 2);
+      const allyFront = (player.owner?.troops ?? []).find(t => t.isAlive?.());
+      const grants = new Map([[player, amount]]);
+      if (allyFront) grants.set(allyFront, (grants.get(allyFront) ?? 0) + amount);
+      grants.forEach((value, t) => {
+        const got = player.grantArmor(t, value);
+        if (got > 0) player.log(`${player.displayName}施展暗影结界，${t.displayName}获得了${got}点护盾`);
+      });
+      return { physical: 0, magic: 0 };
+    },
+  },
+  mutation_nether_lv3_1: {
+    name: '遮天蔽日',
+    des: '依次攻击敌方所有存活目标且只造成25%伤害，并在伤害结算时改为令敌方所有被攻击目标均摊此次伤害；每以此法击杀1名目标，回复1点魔力（至多回复2点）。',
+    level: 3,
+    type: 'initiative',
+    cost: { mana: 4 },
+    // 敌人越多越高；估计能打死的目标（最多 2 个，每个回 1 点魔力）每个再加 2
+    effect(player, { enemies }) {
+      const share = attackTotal(player) * 0.25;
+      const kills = Math.min(2, enemies.filter(t => canKill(t, share)).length);
+      return 3 + enemies.length * 2 + kills * 2;
+    },
+    targeting: {
+      auto: true,
+    },
+    /**
+     * N 个敌方存活目标各被攻击一次（25% 伤害），这 N 次伤害合在一起再平均分给这 N 个目标：
+     * 每个目标承受 (N × 25% 一次攻击) / N = 25% 一次攻击，按一次 dealDamage 结算（各类型四舍五入）。
+     * 打死几个回复几点魔力，最多 2 点。
+     */
+    skill(player) {
+      const enemies = enemiesByStation(player);
+      if (enemies.length === 0) return { physical: 0, magic: 0 };
+      const n = enemies.length;
+      const pool = scaleDmg(attackDmg(player), 0.25 * n);  // N 次 25% 攻击合在一起
+      const share = scaleDmg(pool, 1 / n);                  // 均摊到每个目标
+      let kills = 0;
+      enemies.forEach(t => {
+        player.dealDamage(t, share);
+        if (!t.isAlive?.()) kills++;
+      });
+      const mana = Math.min(2, kills);
+      if (mana > 0) {
+        const got = player.restoreMana(player, mana);
+        if (got > 0) player.log(`${player.displayName}击杀了${kills}个目标，回复了${got}点魔力`);
+      }
+      return share;
+    },
+  },
+  mutation_nether_lv4_1: {
+    name: '鬼龙吐息',
+    type: 'initiative',
+    des: '攻击至多等同于自身等级名目标，并回复造成的总伤害的10%体力，溢出部分改为增加等量护甲。',
+    level: 4,
+    cost: { mana: 4 },
+    // 能打的目标数（至多等级个）越多越高；自己掉血越多（回血更有用）越高
+    effect(player, { candidates }) {
+      const targets = Math.min(Math.max(1, player.level ?? 1), candidates.length);
+      return 5 + targets * 1.5 + Math.round((1 - hpRatio(player)) * 6);
+    },
+    targeting: {
+      count: (player) => [1, Math.max(1, player.level ?? 1)],
+    },
+    /** 总伤害 = 各目标 dealDamage 实际结算的 total 之和；10% 四舍五入后回复体力，满血回不上的部分转成护甲 */
+    skill(player, targets) {
+      if (!targets || targets.length === 0) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      let total = 0;
+      targets.forEach(t => { total += player.dealDamage(t, dmg)?.total ?? 0; });
+      const heal = Math.round(total * 0.1);
+      if (heal > 0) {
+        const healed = player.healHp(player, heal);
+        const overflow = heal - healed;
+        if (overflow > 0) player.grantArmor(player, overflow);
+      }
+      return dmg;
+    },
   },
   berserk_might_lv1_1: {
     name: '狂龙震',
@@ -886,8 +1199,21 @@ export const MILITARY_SKILL = {
   },
   berserk_might_lv5_1: {
     name: '天龙扑月',
+    type: 'initiative',
     level: 5,
-    des: '',
+    cost:{mana:4},
+    des: '攻击目标并额外造成3×物理攻击的物理伤害。若目标存活，则再进行一次攻击，且伤害提高15%。',
+    effect: 10,
+    /** 第二次是一次普通的攻击、伤害 ×1.15（不再带额外的 3×物理攻击） */
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      dmg.physical += Math.round((player.stats?.physical_attack ?? 0) * 3);
+      player.dealDamage(target, dmg);
+      if (target.isAlive?.()) player.dealDamage(target, scaleDmg(attackDmg(player), 1.15));
+      return dmg;
+    },
   },
   berserk_might_lv6_1: {
     name: '铁血征尘',
@@ -901,13 +1227,76 @@ export const MILITARY_SKILL = {
   },
   berserk_might_lv8_1: {
     name: '星河倒卷',
+    type: 'initiative',
+    cost:{mana:8},
     level: 8,
-    des: '',
+    des: '交换自身与敌方生命值最高目标的当前生命值百分比，然后对该目标进行一次攻击（因交换恢复或失去的体力不超过8×当前时代等级）。',
+    // 自己体力比例越低、敌方体力最多的单位比例越高，交换越划算；自己比例更高时几乎不用
+    effect(player, { enemies }) {
+      if (enemies.length === 0) return 0;
+      const maxHp = Math.max(...enemies.map(t => t.currentHp ?? 0));
+      const top = enemies.find(t => (t.currentHp ?? 0) === maxHp);
+      const gain = hpRatio(top) - hpRatio(player);
+      return gain <= 0 ? 0.5 : 4 + Math.round(gain * 12);
+    },
+    targeting: {
+      auto: true,
+    },
+    /**
+     * 目标 = 敌方当前体力最多的存活兵组（并列随机 1 个）。
+     * 双方的新体力 = 对方原来的体力百分比 × 自己的体力上限（四舍五入），
+     * 每一方的变化量都限制在 ±8×当前时代等级 以内；增加走 healHp，减少走 loseHp（直接失去，最低留 1 点）。
+     * 交换完再对目标做一次攻击。
+     */
+    skill(player) {
+      const enemies = player.getEnemies();
+      if (enemies.length === 0) return { physical: 0, magic: 0 };
+      const maxHp = Math.max(...enemies.map(t => t.currentHp ?? 0));
+      const target = pickRandom(enemies.filter(t => (t.currentHp ?? 0) === maxHp));
+
+      const cap = 8 * (player.getEraLevel?.() ?? 1);
+      const maxOf = (t) => t.maxHp ?? t.stats?.hp ?? 0;
+      const pctSelf = maxOf(player) > 0 ? (player.currentHp ?? 0) / maxOf(player) : 0;
+      const pctTarget = maxOf(target) > 0 ? (target.currentHp ?? 0) / maxOf(target) : 0;
+      const change = (t, pct) => {
+        const delta = Math.round(pct * maxOf(t)) - (t.currentHp ?? 0);
+        const limited = Math.max(-cap, Math.min(cap, delta));
+        if (limited > 0) player.healHp(t, limited);
+        else if (limited < 0) player.loseHp(t, -limited);
+      };
+      change(player, pctTarget);
+      change(target, pctSelf);
+      player.log(`${player.displayName}施展星河倒卷，与${target.displayName}交换了生命值百分比`);
+
+      const dmg = attackDmg(player);
+      if (target.isAlive?.()) player.dealDamage(target, dmg);
+      return dmg;
+    },
   },
-  // 羽蛇神之怒：兵组升级时放入【羽蛇神图腾】（item 111）学会；效果待定，暂时没有 skill 函数（战斗里使用时提示尚未实装）
+  // 羽蛇神之怒：兵组升级时放入【羽蛇神图腾】（item 111）学会
   feathered_serpent_wrath: {
     name: '羽蛇神之怒',
     type: 'initiative',
-    des: '',
+    cost:{mana:6},
+    level:1,
+    des: '可以在处于控制类异常状态时使用；令自身进入2轮【凤隐】状态；攻击任意目标并额外造成4×当前时代等级的魔法伤害，然后对其身后至多2名目标造成25%的溅射伤害',
+    effect: 10,
+    usableUnder: ['control'], // 处于控制类状态（眩晕 / 疲惫 / 恐惧 / 冰冻）时仍可使用，见 military_buff.js 的 skipTurnUnlessMarked
+    term: {
+      buff: [15],
+    },
+    /** 溅射 = 主目标这次伤害拆分（含额外魔法伤害）的 25%，各类型四舍五入，给身后至多 2 个存活目标 */
+    skill(player, targets) {
+      player.applyBuff(player, 15, 2);
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const behind = behindN(target, 2);
+      const dmg = attackDmg(player);
+      dmg.magic += 4 * (player.getEraLevel?.() ?? 1);
+      player.dealDamage(target, dmg);
+      const splash = scaleDmg(dmg, 0.25);
+      behind.forEach(t => player.dealDamage(t, splash));
+      return dmg;
+    },
   },
 }

@@ -49,7 +49,7 @@ export const MILITARY_TERM = {
   },
   armor_1: {
     name: '寒冰护甲',
-    des: '只抵挡元素伤害的护盾，受到元素伤害时先抵消，抵消多少就消耗多少'
+    des: '抵挡元素伤害的护甲'
   },
   mana: {
     des: '消耗以使用大部分技能'

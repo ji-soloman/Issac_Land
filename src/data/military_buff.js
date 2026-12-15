@@ -467,5 +467,5 @@ export const MILITARY_BUFF = {
     name: '嘲讽',
     des: '敌方目标攻击时，优先选择自己为目标',
     type: 'special',
-  }
+  },
 };

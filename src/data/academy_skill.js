@@ -26,6 +26,7 @@ export const ACADEMY_SKILL = {
           1: ['lightning_lv1_1'],
           2: ['lightning_lv2_1'],
           3: ['lightning_lv3_1'],
+          4: ['lightning_lv4_1'],
         }
       },
       4: {
@@ -74,6 +75,7 @@ export const ACADEMY_SKILL = {
           1: ['mutation_devil_lv1_1'],
           2: ['mutation_devil_lv2_1'],
           3: ['mutation_devil_lv3_1'],
+          4: ['mutation_devil_lv4_1'],
         }
       },
       2: {
@@ -87,6 +89,12 @@ export const ACADEMY_SKILL = {
       },
       3: {
         name: '幽冥之术',
+        skill: {
+          1: ['mutation_nether_lv1_1'],
+          2: ['mutation_nether_lv2_1'],
+          3: ['mutation_nether_lv3_1'],
+          4: ['mutation_nether_lv4_1'],
+        }
       }
     }
   }

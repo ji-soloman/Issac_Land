@@ -1,5 +1,5 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
-import { ITEM, ITEM_CATEGORY, getItemPropertyLines } from '../../data/item.js';
+import { ITEM, ITEM_ORDER, ITEM_CATEGORY, getItemPropertyLines } from '../../data/item.js';
 import { game } from '../../system/function.js';
 import { get } from '../../system/i18n.js';
 import { saveSystem } from '../../system/saveSystem.js';
@@ -49,14 +49,13 @@ export class PackageSystem {
     this._loadAndCreate();
   }
 
-  /** 当前要显示的物品列表：[{ id, def, count }]，按物品编号排序 */
+  /** 当前要显示的物品列表：[{ id, def, count }]，按 item.js 配置表的书写顺序（ITEM_ORDER），不按编号大小 */
   _getEntries() {
     const isGm = this.saveData?.gm === true;
     const bag = this.saveData?.item ?? {};
-    return Object.keys(ITEM)
+    return ITEM_ORDER
       .map(id => ({ id, def: ITEM[id], count: Math.max(0, Number(bag[id]) || 0) }))
-      .filter(e => isGm || e.count > 0)
-      .sort((a, b) => Number(a.id) - Number(b.id));
+      .filter(e => isGm || e.count > 0);
   }
 
   /** 右侧页签列表：「全部」+ 当前有物品的分类（按 ITEM_CATEGORY.order 排序）；没写 category 的物品只出现在「全部」里 */

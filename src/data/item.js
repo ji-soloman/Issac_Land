@@ -1,5 +1,5 @@
 /**
- * ITEM — 物品定义表（key 为物品编号）。
+ * ITEM — 物品定义表（key 为物品编号；书写在下面的 ITEM_LIST 里，显示顺序 = 书写顺序）。
  * 玩家背包存在 saveData.item = { [物品编号]: 数量 }（新存档初始为 {}，见 saveSystem.js）。
  *   name     — 物品名称
  *   image    — 物品图标路径（assets/item/{编号}.png），统一在这里声明，方便以后素材复用
@@ -15,6 +15,8 @@
  *                skill: '技能key'           令兵组学会这个技能；同名技能放多少个也只学会 1 个
  *                filter(unitTemplate) → boolean （可选）哪些兵种能用，unitTemplate 是 MILITARY_UNIT 里的兵种
  *                filter_info  （可选）不满足 filter 时的提示文字
+ *              有等级（property.level）的道具，等级不能超过兵组当前等级（Lv.1 兵只能用 1 级，Lv.2 兵能用 1~2 级……），
+ *              没有等级的不受限制
  *   usableInBattle — （可选）true = 可以在战斗中使用（战斗界面功能栏的【道具】按钮），每次用 1 个
  *   battleUse — 战斗中使用的配置：
  *                targeting: 目标选择，写法同技能的 targeting —— { pool: 'ally' | 'enemy', count, filter }，
@@ -33,6 +35,9 @@
  *   21~49    资源类道具
  *   51~99    战斗道具
  *   101~199  副本相关（101~110 boss 掉落材料，111~ 副本商店兑换的道具）
+ *   1001~1199 魔法石（兵组强化）：每种 10 个编号，1001 红、1011 橙、1021 黄、1031 蓝、1041 绿、
+ *             1051 紫、1061 白、1071 黑、1081 彩、1091 混沌、1101 自然、1111 绝命；
+ *             个位是等级（1001 = 红色魔法石Lv1，1002 = Lv2）
  *
  * 副本商店（data/dungeon_shop.js）按物品编号引用这里的物品，名称 / 图标 / 说明都从这里读。
  */
@@ -85,17 +90,24 @@ export const ITEM_CATEGORY = {
   material: { name: '其他材料', order: 6 },  // boss 掉落的材料等
 };
 
-export const ITEM = {
+/**
+ * 物品表按【这里写的顺序】排列：仓库、战斗道具列表、兵组升级的材料选择、GM 发放道具都按这个顺序显示，
+ * 不按编号大小排。想调整显示顺序，直接把条目挪到想要的位置即可。
+ * 每一条写成 [物品编号, { ...物品定义 }]。
+ * （JS 对象的数字 key 会被自动按大小排序，没法保留书写顺序，所以这里用数组；
+ *   查物品还是用下面的 ITEM[编号]，遍历物品用 ITEM_ORDER。）
+ */
+export const ITEM_LIST = [
   // ── 货币 ──────────────────────────────
-  11: {
+  [11, {
     name: '远古遗物', // 副本积分
     image: 'assets/item/11.png',
     info: '可以在【副本商店】兑换道具',
     category: 'coin',
-  },
+  }],
 
   // ── 资源道具 ──────────────────────────
-  21: {
+  [21, {
     name: '黄金祭币',
     image: 'assets/item/21.png',
     info: '使用后获得10财富',
@@ -103,8 +115,8 @@ export const ITEM = {
     category: 'resource',
     usableInPackage: true,
     use: { resource: { wealth: 10 } },
-  },
-  22: {
+  }],
+  [22, {
     name: '魔石结晶',
     image: 'assets/item/22.png',
     info: '使用后获得10魔石',
@@ -112,8 +124,8 @@ export const ITEM = {
     category: 'resource',
     usableInPackage: true,
     use: { resource: { magic: 10 } },
-  },
-  23: {
+  }],
+  [23, {
     name: '普通文化符文',
     image: 'assets/item/23.png',
     info: '使用后获得5文化',
@@ -121,8 +133,8 @@ export const ITEM = {
     category: 'resource',
     usableInPackage: true,
     use: { resource: { culture: 5 } },
-  },
-  24: {
+  }],
+  [24, {
     name: '普通食物符文',
     image: 'assets/item/24.png',
     info: '使用后获得5食物',
@@ -130,8 +142,8 @@ export const ITEM = {
     category: 'resource',
     usableInPackage: true,
     use: { resource: { food: 5 } },
-  },
-  25: {
+  }],
+  [25, {
     name: '普通矿物符文',
     image: 'assets/item/25.png',
     info: '使用后获得5矿石',
@@ -139,10 +151,10 @@ export const ITEM = {
     category: 'resource',
     usableInPackage: true,
     use: { resource: { mine: 5 } },
-  },
+  }],
 
   // ── 战斗道具 ──────────────────────────
-  51: {
+  [51, {
     name: '生命药剂',
     image: 'assets/item/51.png',
     info: '战斗中使用，恢复指定兵组20点生命并增加10点护甲',
@@ -159,10 +171,246 @@ export const ITEM = {
         user.log(`${target.displayName}恢复了${healed}点生命，护甲增加${armor}点`);
       },
     },
-  },
+  }],
+
+  // ── 魔法石（兵组强化）：每种颜色占 10 个编号，个位 1 = Lv1、2 = Lv2；同颜色共用 Lv1 的图片，Lv2 的加成是 Lv1 的两倍 ──
+  [1001, {
+    name: '红色魔法石Lv1',
+    image: 'assets/item/1001.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后物理攻击+3',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { physical_attack: 3 } },
+  }],
+  [1002, {
+    name: '红色魔法石Lv2',
+    image: 'assets/item/1001.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后物理攻击+6',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { physical_attack: 6 } },
+  }],
+  [1011, {
+    name: '橙色魔法石Lv1',
+    image: 'assets/item/1011.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后物理防御+2，魔法防御+2',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { physical_defense: 2, magic_defense: 2 } },
+  }],
+  [1012, {
+    name: '橙色魔法石Lv2',
+    image: 'assets/item/1011.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后物理防御+4，魔法防御+4',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { physical_defense: 4, magic_defense: 4 } },
+  }],
+  [1021, {
+    name: '黄色魔法石Lv1',
+    image: 'assets/item/1021.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后护甲+5',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { armor: 5 } },
+  }],
+  [1022, {
+    name: '黄色魔法石Lv2',
+    image: 'assets/item/1021.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后护甲+10',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { armor: 10 } },
+  }],
+  [1031, {
+    name: '蓝色魔法石Lv1',
+    image: 'assets/item/1031.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后魔法攻击+3',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { spell_attack: 3 } },
+  }],
+  [1032, {
+    name: '蓝色魔法石Lv2',
+    image: 'assets/item/1031.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后魔法攻击+6',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { spell_attack: 6 } },
+  }],
+  [1041, {
+    name: '绿色魔法石Lv1',
+    image: 'assets/item/1041.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后生命+5',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { hp: 5 } },
+  }],
+  [1042, {
+    name: '绿色魔法石Lv2',
+    image: 'assets/item/1041.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后生命+10',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { hp: 10 } },
+  }],
+  [1051, {
+    name: '紫色魔法石Lv1',
+    image: 'assets/item/1051.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后魔力+2',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { mana: 2 } },
+  }],
+  [1052, {
+    name: '紫色魔法石Lv2',
+    image: 'assets/item/1051.png', // 同颜色共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后魔力+4',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { mana: 4 } },
+  }],
+  [1061, {
+    name: '白色魔法石Lv1',
+    image: 'assets/item/1061.png', // 同颜色共用 Lv1 的图片
+    info: '',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+  }],
+  [1062, {
+    name: '白色魔法石Lv2',
+    image: 'assets/item/1061.png', // 同颜色共用 Lv1 的图片
+    info: '',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+  }],
+  [1071, {
+    name: '黑色魔法石Lv1',
+    image: 'assets/item/1071.png', // 同颜色共用 Lv1 的图片
+    info: '',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+  }],
+  [1072, {
+    name: '黑色魔法石Lv2',
+    image: 'assets/item/1071.png', // 同颜色共用 Lv1 的图片
+    info: '',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+  }],
+  [1081, {
+    name: '彩色魔法石Lv1',
+    image: 'assets/item/1081.png', // 同颜色共用 Lv1 的图片
+    info: '',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+  }],
+  [1082, {
+    name: '彩色魔法石Lv2',
+    image: 'assets/item/1081.png', // 同颜色共用 Lv1 的图片
+    info: '',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+  }],
+  [1091, {
+    name: '混沌魔法石Lv1',
+    image: 'assets/item/1091.png', // 同种魔法石共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后三元攻击+1',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { trinity_attack: 1 } },
+  }],
+  [1092, {
+    name: '混沌魔法石Lv2',
+    image: 'assets/item/1091.png', // 同种魔法石共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后三元攻击+2',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { trinity_attack: 2 } },
+  }],
+  [1101, {
+    name: '自然魔法石Lv1',
+    image: 'assets/item/1101.png', // 同种魔法石共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后元素攻击+1',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { element_attack: 1 } },
+  }],
+  [1102, {
+    name: '自然魔法石Lv2',
+    image: 'assets/item/1101.png', // 同种魔法石共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后元素攻击+2',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { element_attack: 2 } },
+  }],
+  [1111, {
+    name: '绝命魔法石Lv1',
+    image: 'assets/item/1111.png', // 同种魔法石共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后酸毒攻击+1',
+    category: 'enhance',
+    property: {
+      level: 1,
+    },
+    upgrade: { stats: { acid_attack: 1 } },
+  }],
+  [1112, {
+    name: '绝命魔法石Lv2',
+    image: 'assets/item/1111.png', // 同种魔法石共用 Lv1 的图片
+    info: '兵组升级时的辅助材料，使用后酸毒攻击+2',
+    category: 'enhance',
+    property: {
+      level: 2,
+    },
+    upgrade: { stats: { acid_attack: 2 } },
+  }],
 
   // ── 副本材料（boss 掉落）─────────────────
-  101: {
+  [101, {
     name: '祭祀符文',
     image: 'assets/item/101.png',
     info: '',
@@ -172,8 +420,8 @@ export const ITEM = {
       level: 1,
       element: ['dark'],
     },
-  },
-  102: {
+  }],
+  [102, {
     name: '古代石核',
     image: 'assets/item/102.png',
     info: '',
@@ -184,8 +432,8 @@ export const ITEM = {
       element: ['earth'],
       material_type: 'core',
     },
-  },
-  103: {
+  }],
+  [103, {
     name: '守卫徽记',
     image: 'assets/item/103.png',
     info: '',
@@ -195,8 +443,8 @@ export const ITEM = {
       level: 1,
       element: ['metal'],
     },
-  },
-  104: {
+  }],
+  [104, {
     name: '羽蛇之羽',
     image: 'assets/item/104.png',
     info: '',
@@ -207,8 +455,8 @@ export const ITEM = {
       element: ['metal', 'wood'],
       material_type: 'feather',
     },
-  },
-  105: {
+  }],
+  [105, {
     name: '羽蛇神鳞',
     image: 'assets/item/105.png',
     info: '',
@@ -219,15 +467,15 @@ export const ITEM = {
       element: ['metal', 'wood'],
       material_type: 'scale',
     },
-  },
-  106: {
+  }],
+  [106, {
     name: '雨神面具',
     image: 'assets/item/106.png',
     info: '',
     ref: '战胜【雨神祭祀】获得',
     category: 'enhance',
-  },
-  107: {
+  }],
+  [107, {
     name: '巨像核心',
     image: 'assets/item/107.png',
     info: '',
@@ -238,15 +486,15 @@ export const ITEM = {
       element: ['metal'],
       material_type: 'core',
     },
-  },
-  108: {
+  }],
+  [108, {
     name: '远古石甲',
     image: 'assets/item/108.png',
     info: '',
     ref: '战胜【远古巨像】获得',
     category: 'enhance',
-  },
-  109: {
+  }],
+  [109, {
     name: '冥界神核',
     image: 'assets/item/109.png',
     info: '',
@@ -257,33 +505,33 @@ export const ITEM = {
       element: ['dark'],
       material_type: 'core',
     },
-  },
-  110: {
+  }],
+  [110, {
     name: '冥界契约',
     image: 'assets/item/110.png',
     info: '',
     ref: '战胜【冥界死神】获得',
     category: 'unlock',
-  },
+  }],
 
   // ── 副本商店道具 ──────────────────────────
-  111: {
+  [111, {
     name: '羽蛇神图腾',
     image: 'assets/item/111.png',
     info: '令指定兵组解锁技能【羽蛇神之怒】',
     ref: '副本积分兑换',
     category: 'enhance',
     upgrade: { skill: 'feathered_serpent_wrath' },
-  },
-  112: {
+  }],
+  [112, {
     name: '美洲豹图腾',
     image: 'assets/item/112.png',
     info: '兵组升级时的辅助材料，使用后物理攻击+6，护甲+6',
     ref: '副本积分兑换',
     category: 'enhance',
     upgrade: { stats: { physical_attack: 6, armor: 6 } },
-  },
-  113: {
+  }],
+  [113, {
     name: '猎手羽饰',
     image: 'assets/item/113.png',
     info: '远程兵组升级时的辅助材料，使用后物理攻击+3，魔法攻击+3，生命+6',
@@ -294,44 +542,50 @@ export const ITEM = {
       filter: (unit) => unit?.type === 'ranged',
       filter_info: '仅限远程兵组使用',
     },
-  },
-  114: {
+  }],
+  [114, {
     name: '神庙图纸',
     image: 'assets/item/114.png',
     info: '解锁特殊区域【羽蛇神庙】',
     ref: '副本积分兑换',
     category: 'unlock',
-  },
+  }],
   // 115~118 的效果待定：115、116 先按"解锁凭证"归类，117、118 归到"战斗道具"
-  115: {
+  [115, {
     name: '黄金地契',
     image: 'assets/item/115.png',
     info: '暂无',
     ref: '副本积分兑换',
     category: 'unlock',
-  },
-  116: {
+  }],
+  [116, {
     name: '神谕启示',
     image: 'assets/item/116.png',
     info: '暂无',
     ref: '副本积分兑换',
     category: 'unlock',
-  },
-  117: {
+  }],
+  [117, {
     name: '羽蛇神祝福',
     image: 'assets/item/117.png',
     info: '暂无',
     ref: '副本积分兑换',
     category: 'battle',
-  },
-  118: {
+  }],
+  [118, {
     name: '神圣安卡',
     image: 'assets/item/118.png',
     info: '暂无',
     ref: '副本积分兑换',
     category: 'battle',
-  },
-};
+  }],
+];
+
+/** 物品表：ITEM[编号] → 物品定义（编号是字符串或数字都可以查） */
+export const ITEM = Object.fromEntries(ITEM_LIST.map(([id, def]) => [String(id), def]));
+
+/** 所有物品编号（字符串），按配置表的书写顺序 */
+export const ITEM_ORDER = ITEM_LIST.map(([id]) => String(id));
 
 // ── 物品细节参数（property）辅助函数（装备铸造、道具打造等判定材料时使用）──────────────
 

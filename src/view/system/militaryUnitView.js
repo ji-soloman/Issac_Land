@@ -13,7 +13,7 @@ import { get } from '../../system/i18n.js';
 import { game } from '../../system/function.js';
 import { TECH_TREE } from '../../data/tech_tree.js';
 import { applyRaceCostModsDetailed } from '../../data/race.js';
-import { ITEM } from '../../data/item.js';
+import { ITEM, ITEM_ORDER } from '../../data/item.js';
 import { ERA } from '../../data/era.js';
 
 export class MilitaryUnitViewer {
@@ -1619,13 +1619,12 @@ class UnitDetailPage {
   }
 
   /**
-   * 当前显示用的属性：兵力表（具体兵组）= 兵种基础属性 + 兵组自己的当前属性（后者优先）；
-   * 兵种图鉴 = 兵种基础属性。没写的属性按 0 显示。
+   * 当前显示用的属性：兵力表（具体兵组）= 只看兵组存档自己的属性（训练时从兵种模板复制的快照，
+   * 之后兵种模板改了也不影响已有兵组，和战斗里一致）；兵种图鉴 = 兵种基础属性。没写的属性按 0 显示。
    */
   _getDisplayStats() {
-    const base = this.template?.basic_stats ?? {};
-    if (this.unitData?.fromArmy) return { ...base, ...(this.unitData.current_stats ?? {}) };
-    return { ...base };
+    if (this.unitData?.fromArmy) return { ...(this.unitData.current_stats ?? {}) };
+    return { ...(this.template?.basic_stats ?? {}) };
   }
 
   /**
@@ -2030,6 +2029,8 @@ class UnitDetailPage {
   //   升级倾向二选一：物理 / 魔法。每升一级：所选的攻击 +3，物理防御 +3，魔法防御 +3，生命 +6
   //   辅助材料：最多放 5 个【兵组强化】里带 upgrade 配置的道具（见 item.js），可以重复放同名道具，升级时消耗：
   //     数值类（upgrade.stats）放几个加几次；技能类（upgrade.skill）同名技能只学会 1 个，不同名的都能学会
+  //     道具等级限制：道具有等级（property.level）时，不能超过兵组当前等级（Lv.1 兵只能用 1 级道具，
+  //     Lv.2 兵能用 1~2 级……）；没有等级的强化道具不受限制
   //   升级费用：财富，第 N 次升级 = 50×N（Lv.1→2 要 50，Lv.2→3 要 100，Lv.3→4 要 150……）
   //   确认后立即扣财富、生效并存档
 
@@ -2059,6 +2060,16 @@ class UnitDetailPage {
     return (ERA[eraKey]?.order ?? 1) + 1;
   }
 
+  /** 兵组升级从哪个时代开始开放（ERA 的 key） */
+  static UPGRADE_UNLOCK_ERA = 'asiaMinor';
+
+  /** 兵组升级是否已经开放：当前时代达到 UPGRADE_UNLOCK_ERA（小亚细亚之战）才行 */
+  _isUpgradeUnlocked() {
+    const cur = ERA[this.saveData?.process?.era ?? 'primitive']?.order ?? 1;
+    const need = ERA[UnitDetailPage.UPGRADE_UNLOCK_ERA]?.order ?? 1;
+    return cur >= need;
+  }
+
   /** 物品能不能作为这个兵组的升级材料：{ ok, reason } */
   _checkUpgradeMaterial(id) {
     const up = ITEM[id]?.upgrade;
@@ -2066,6 +2077,10 @@ class UnitDetailPage {
     if (typeof up.filter === 'function' && !up.filter(this.template)) {
       return { ok: false, reason: up.filter_info ?? '这个兵组不能使用' };
     }
+    // 道具等级不能超过兵组当前等级；没有等级的道具不受限制
+    const itemLv = Number(ITEM[id]?.property?.level) || 0;
+    const unitLv = this._getSoldier()?.level ?? 1;
+    if (itemLv > unitLv) return { ok: false, reason: `需要兵组达到 Lv.${itemLv}` };
     return { ok: true, reason: '' };
   }
 
@@ -2103,7 +2118,7 @@ class UnitDetailPage {
   _ensureUpgradeItemTextures() {
     const bag = this.saveData?.item ?? {};
     this._upItemTried ??= new Set();
-    const need = Object.keys(ITEM).filter(id => ITEM[id]?.upgrade && ITEM[id]?.image
+    const need = ITEM_ORDER.filter(id => ITEM[id]?.upgrade && ITEM[id]?.image
       && ((Number(bag[id]) || 0) > 0 || this._upgradeState?.materials.includes(id))
       && !this.scene.textures.exists(`item_${id}`) && !this._upItemTried.has(id));
     if (need.length === 0) return true;
@@ -2157,6 +2172,18 @@ class UnitDetailPage {
     if (!soldier) {
       c.add(this.scene.add.text(0, 0, '找不到这个兵组的数据', {
         fontSize: '16px', color: '#8a7a5a', padding: { top: 4 },
+      }).setOrigin(0.5));
+      return;
+    }
+    // 还没到开放升级的时代：只显示提示
+    if (!this._isUpgradeUnlocked()) {
+      const eraName = ERA[UnitDetailPage.UPGRADE_UNLOCK_ERA]?.name ?? '';
+      c.add(this._sectionTitle('兵组升级', -this._h / 2 + 20));
+      c.add(this.scene.add.text(0, -40, '🔒', {
+        fontSize: '40px', padding: { top: 6 },
+      }).setOrigin(0.5));
+      c.add(this.scene.add.text(0, 16, `进入【${eraName}】后解锁兵组升级`, {
+        fontSize: '18px', color: '#6b4c1e', fontStyle: 'bold', padding: { top: 4 },
       }).setOrigin(0.5));
       return;
     }
@@ -2371,8 +2398,8 @@ class UnitDetailPage {
     if (!replacing && state.materials.length >= MAX) return;
     const replacedId = replacing ? state.materials[replaceIndex] : null;
     const bag = this.saveData?.item ?? {};
-    const ids = Object.keys(ITEM).filter(id => ITEM[id]?.upgrade && (Number(bag[id]) || 0) > 0)
-      .sort((a, b) => Number(a) - Number(b));
+    // 按 item.js 配置表的书写顺序（ITEM_ORDER）
+    const ids = ITEM_ORDER.filter(id => ITEM[id]?.upgrade && (Number(bag[id]) || 0) > 0);
 
     const W = 460, ROW_H = 70, ROW_GAP = 8, HEAD = 56, PAD = 20;
     const H = ids.length === 0 ? 150 : HEAD + ids.length * (ROW_H + ROW_GAP) - ROW_GAP + PAD;
@@ -2453,7 +2480,7 @@ class UnitDetailPage {
     if (!soldier) return;
     const state = this._upgradeState;
     const level = soldier.level ?? 1;
-    if (level >= this._getLevelCap()) return;
+    if (!this._isUpgradeUnlocked() || level >= this._getLevelCap()) return;
     const cost = this._getUpgradeCost(level);
     if (!this._canAffordUpgrade(cost)) return;
 
@@ -2482,7 +2509,7 @@ class UnitDetailPage {
     if (!soldier) return;
     const state = this._upgradeState;
     const level = soldier.level ?? 1;
-    if (level >= this._getLevelCap()) return;
+    if (!this._isUpgradeUnlocked() || level >= this._getLevelCap()) return;
     const cost = this._getUpgradeCost(level);
     if (!this._canAffordUpgrade(cost)) {
       game.showTips(this.scene, '财富不足，无法升级');
@@ -2502,6 +2529,7 @@ class UnitDetailPage {
 
     const gain = this._calcUpgradeGain(soldier, state.focus, materials);
     soldier.stats ??= {};
+    // 兵组属性只看存档自己的数值（没有的属性就是 0），所以从 0 开始加
     for (const [k, v] of Object.entries(gain.stats)) {
       soldier.stats[k] = (Number(soldier.stats[k]) || 0) + v;
     }

@@ -2,7 +2,8 @@ import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.j
 import { MILITARY_UNIT, getFinalStat } from '../../data/military_unit.js';
 import { MILITARY_SKILL } from '../../data/military_skill.js';
 import { MILITARY_BUFF } from '../../data/military_buff.js';
-import { ITEM } from '../../data/item.js';
+import { ITEM, ITEM_ORDER } from '../../data/item.js';
+import { ERA } from '../../data/era.js';
 import { game } from '../../system/function.js';
 import { saveSystem } from '../../system/saveSystem.js';
 
@@ -451,7 +452,11 @@ export class BattleSystem {
 
   _createTroopInstance(raw, person, idx) {
     const tmpl = MILITARY_UNIT[raw.name] ?? {};
-    const stats   = { ...(tmpl.basic_stats ?? {}), ...(raw.stats ?? {}) };
+    // 属性：自带 stats 的兵组（玩家的兵组存档、副本 boss）只用自己的数值，没写的属性就是 0——
+    // 兵种模板以后改了基础属性，已有的兵组不受影响，只有新训练的兵组会用新数值；
+    // 没带 stats（或是空对象，例如模拟战斗的默认 AI 队伍）的才用兵种模板的基础属性
+    const ownStats = raw.stats && Object.keys(raw.stats).length > 0;
+    const stats   = ownStats ? { ...raw.stats } : { ...(tmpl.basic_stats ?? {}) };
     const ability = { ...(tmpl.special_ability ?? {}), ...(raw.ability ?? {}) };
 
     const troop = {
@@ -1303,7 +1308,7 @@ export class BattleSystem {
           }).setOrigin(0, 1));
         }
         const hz = this.scene.add.rectangle(0, 0, ICON, ICON, 0, 0).setInteractive({ useHandCursor: true });
-        const tipDes = `只抵挡元素伤害的护盾，受到元素伤害时先抵消，抵消多少就消耗多少${record.canRevealStats ? `（剩余${amount}）` : ''}`;
+        const tipDes = `抵挡元素伤害的护甲${record.canRevealStats ? `（剩余${amount}）` : ''}`;
         hz.on('pointerover', (ptr) => this._showActionTip('寒冰护甲', tipDes, ptr));
         hz.on('pointermove', (ptr) => this._moveActionTip(ptr));
         hz.on('pointerout', () => this._hideActionTip());
@@ -1617,9 +1622,8 @@ export class BattleSystem {
   /** 我方拥有的战斗道具 id 列表（ITEM[id].usableInBattle 且背包数量 > 0），按编号排序 */
   _getBattleItems() {
     const bag = this.saveData?.item ?? {};
-    return Object.keys(ITEM)
-      .filter(id => ITEM[id]?.usableInBattle && (Number(bag[id]) || 0) > 0)
-      .sort((a, b) => Number(a) - Number(b));
+    // 按 item.js 配置表的书写顺序（ITEM_ORDER）
+    return ITEM_ORDER.filter(id => ITEM[id]?.usableInBattle && (Number(bag[id]) || 0) > 0);
   }
 
   /**
@@ -3246,7 +3250,35 @@ export class BattleSystem {
    * 在"cost 负担得起 + 存在可选目标"的行动里，选 effect 最高的一个；
    * 并列最高时随机挑一个。
    * 普通攻击默认 effect=1，没有 cost（永远可负担），作为保底选项。
+   * 技能的 effect 可以是固定数字，也可以是函数（按场上情况动态算收益，见 _resolveSkillEffect）。
    */
+  /**
+   * 技能对 AI 的收益值（effect）：
+   *   数字 —— 固定收益；
+   *   函数 —— effect(player, ctx) 按场上情况动态计算，返回数字。
+   *     ctx = { candidates, enemies, allies, battle, round }
+   *       candidates — 这个技能当前可选的目标（已经过 targeting / 嘲讽筛选；auto 技能是敌方存活兵组）
+   *       enemies / allies — 敌方 / 己方（含自己）存活兵组
+   *   函数出错或返回的不是有限数字时按 0 处理（不会被选中，除非其他行动也都是 0）。
+   */
+  _resolveSkillEffect(troop, key, skill, candidates) {
+    const eff = skill?.effect;
+    if (typeof eff !== 'function') return Number(eff) || 0;
+    try {
+      const v = eff(troop, {
+        candidates: candidates ?? [],
+        enemies: troop.getEnemies?.() ?? [],
+        allies: troop.getAllies?.() ?? [],
+        battle: this,
+        round: this.round,
+      });
+      return Number.isFinite(v) ? v : 0;
+    } catch (e) {
+      console.error(`技能 effect 计算出错 [${key}]:`, e);
+      return 0;
+    }
+  }
+
   _aiChooseActionKey(troop) {
     // 本回合被状态限制只能用某些技能时，只在允许的技能里选，没有普通攻击保底
     const options = this._isActionAllowed('normal_attack') ? [{ actionKey: 'normal_attack', effect: 1 }] : [];
@@ -3258,7 +3290,7 @@ export class BattleSystem {
       const { candidates } = this._getTargetCandidates(troop, key);
       if (candidates.length === 0) continue; // 没有可选目标，跳过
 
-      options.push({ actionKey: key, effect: skill.effect ?? 0 });
+      options.push({ actionKey: key, effect: this._resolveSkillEffect(troop, key, skill, candidates) });
     }
 
     if (options.length === 0) return null; // 没有任何可执行的行动（被限制的技能都没有可选目标等）
@@ -3417,16 +3449,17 @@ export class BattleSystem {
    * _beginEffect/_endEffect 的"结算动画"计数：获得类效果不会导致目标阵亡，
    * 没必要为了等它播完而阻塞回合推进或阵亡结算判定。
    * @param {Player} target
-   * @param {number} amount - 实际增加的数值（正数），飘字固定显示成"+amount"
+   * @param {number} amount - 实际增加的数值（正数），飘字显示成"+amount"
    * @param {string} color - 飘字颜色，如护盾用蓝色、回复体力用绿色
+   * @param {string} [prefix='+'] - 飘字前缀；直接失去体力（Player.loseHp）用 '-'
    */
-  _spawnGainFloater(target, amount, color) {
+  _spawnGainFloater(target, amount, color, prefix = '+') {
     if (!(amount > 0)) return;
     const record = this._troopRecordMap.get(target.instanceId);
     if (!record) return;
 
     const startY = -SLOT_H / 2 - 44; // 和伤害飘字使用同一起始位置，方便和造成伤害的飘字对照
-    const txt = this.scene.add.text(0, startY, `+${amount}`, {
+    const txt = this.scene.add.text(0, startY, `${prefix}${amount}`, {
       fontSize: '16px', color, fontStyle: 'bold', padding: { top: 4 },
       stroke: '#000000', strokeThickness: 3,
     }).setOrigin(0.5);
@@ -3848,6 +3881,50 @@ class Player {
     this.battle._animateArmorGain(record, oldArmor, target.currentArmor);
     this.battle._spawnGainFloater(target, amount, '#3399ff'); // 蓝色 "+n"，和护甲条同色
     return amount;
+  }
+
+  /**
+   * 直接失去体力（不是伤害：不走护甲、抗性和增减伤，不触发伤害相关的 buff），最低留 1 点，
+   * 头顶飘红色"-n"。供星河倒卷这类"交换 / 设置生命值"的效果使用。
+   * @returns {number} 实际失去的体力
+   */
+  loseHp(target, amount) {
+    if (!this.battle || !target || !(amount > 0) || !isOnBattlefield(target)) return 0;
+    const oldHp = target.currentHp ?? 0;
+    const lost = Math.min(Math.round(amount), Math.max(0, oldHp - 1));
+    if (lost <= 0) return 0;
+    target.currentHp = oldHp - lost;
+    const record = this.battle._troopRecordMap.get(target.instanceId);
+    this.battle._updateHpBar(record);
+    this.battle._spawnGainFloater(target, lost, '#ff4444', '-');
+    return lost;
+  }
+
+  /** 给目标回复魔力（不超过上限），刷新法力条，返回实际回复量 */
+  restoreMana(target, amount) {
+    if (!this.battle || !target || !(amount > 0) || !isOnBattlefield(target)) return 0;
+    const max = target.maxMana ?? 0;
+    const old = target.currentMana ?? 0;
+    const gained = Math.min(max, old + Math.round(amount)) - old;
+    if (gained <= 0) return 0;
+    target.currentMana = old + gained;
+    const record = this.battle._troopRecordMap.get(target.instanceId);
+    this.battle._updateManaBar(record);
+    this.battle._spawnGainFloater(target, gained, '#66aaff');
+    return gained;
+  }
+
+  /** 当前时代等级（ERA 的 order：原始时代 1、奴隶时代 2……），技能里"×当前时代等级"用 */
+  getEraLevel() {
+    const eraKey = this.battle?.saveData?.process?.era ?? 'primitive';
+    return ERA[eraKey]?.order ?? 1;
+  }
+
+  /** 自己身上是否有指定类型的 buff（type 见 military_buff.js：control / weaken / strengthen / special） */
+  hasBuffType(types) {
+    const list = Array.isArray(types) ? types : [types];
+    return Object.keys(this.buffs ?? {}).some(k =>
+      (this.buffs[k] ?? 0) > 0 && list.includes(MILITARY_BUFF[k]?.type));
   }
 
   /**

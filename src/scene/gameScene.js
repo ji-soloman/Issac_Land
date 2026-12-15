@@ -29,10 +29,13 @@ import { GreatPeopleSystem } from '../view/system/greatPeople.js';
 import { MILITARY_UNIT } from '../data/military_unit.js';
 import { REGION } from '../data/region.js';
 import { BUILDING } from '../data/building.js';
-import { applyRaceCostMods } from '../data/race.js';
+import { applyRaceCostMods, RACES } from '../data/race.js';
+import { MILITARY_SKILL } from '../data/military_skill.js';
+import { ACADEMY_SKILL } from '../data/academy_skill.js';
+import { exportEraSnapshot, decryptSnapshot, pickTextFile, downloadText } from '../system/saveExport.js';
 import { ERA, getNextEraMissions, markEraFlag } from '../data/era.js';
 import { WONDER } from '../data/wonder.js';
-import { ITEM } from '../data/item.js';
+import { ITEM, ITEM_ORDER } from '../data/item.js';
 import { GREAT_PEOPLE } from '../data/great_people.js';
 import { military } from '../system/military.js';
 import { GRID_BTN_ASSETS } from '../data/gridButtonImages.js';
@@ -548,12 +551,6 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
-    // 测试：自动补充矿石
-    if (!this.saveData.resource.mine || this.saveData.resource.mine < 3) {
-      this.saveData.resource.mine = 3;
-      saveSystem.save();
-    }
-
     //// 临时测试模板
 
     /// 测试结束
@@ -586,9 +583,9 @@ export class GameScene extends Phaser.Scene {
   // 位置想调整只改 GM_PANEL_MARGIN；面板在各系统全屏界面（深度 1000+）之下，打开那些界面时点不到。
   createGmPanel() {
     const W = 220, BTN_H = 30, GAP = 8, PAD = 10, TITLE_H = 22, GM_PANEL_MARGIN = 12;
-    // 面板高度随按钮数变化：普通 4 个，GM 模式下多一个【发放道具】
+    // 面板高度随按钮数变化：普通 4 个，GM 模式下多【发放道具】【读取玩家存档】两个
     const calcH = (n) => PAD + TITLE_H + n * BTN_H + (n - 1) * GAP + PAD;
-    let H = calcH(this.saveData.gm === true ? 5 : 4);
+    let H = calcH(this.saveData.gm === true ? 6 : 4);
 
     const panel = this.add.container(0, 0).setDepth(900).setScrollFactor(0);
     const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.6)
@@ -633,7 +630,7 @@ export class GameScene extends Phaser.Scene {
         const isGm = this.saveData.gm === true;
         gmBtn.txt.setText(isGm ? '移除GM' : '成为GM');
         gmBtn.btn.setFillStyle(isGm ? GM_OFF_COLOR : GM_ON_COLOR, 1);
-        if (!isGm) this._closeGmItemPanel();
+        if (!isGm) { this._closeGmItemPanel(); this._closeSnapshotViewer(); }
         layout();
         saveSystem.save();
         game.showTips(this, isGm ? '已成为GM' : '已移除GM');
@@ -641,14 +638,15 @@ export class GameScene extends Phaser.Scene {
 
     // GM 模式专属：发放道具（打开道具选择面板，见 toggleGmItemPanel）
     const itemBtn = addBtn(4, '发放道具到仓库', 0xb7950b, () => this.toggleGmItemPanel());
+    // GM 模式专属：上传玩家进入新时代时自动下载的加密 txt，查看对方当时的存档状态
+    const readBtn = addBtn(5, '读取玩家存档', 0x16a085, () => this.gmReadSnapshot());
 
     const place = (w, h) => panel.setPosition(GM_PANEL_MARGIN, h - H - GM_PANEL_MARGIN);
     // 按当前是否 GM 显示 / 隐藏【发放道具】，并调整面板高度（底边贴住屏幕下沿不变）
     const layout = () => {
       const isGm = this.saveData.gm === true;
-      itemBtn.btn.setVisible(isGm);
-      itemBtn.txt.setVisible(isGm);
-      H = calcH(isGm ? 5 : 4);
+      for (const b of [itemBtn, readBtn]) { b.btn.setVisible(isGm); b.txt.setVisible(isGm); }
+      H = calcH(isGm ? 6 : 4);
       bg.setSize(W, H);
       bg.input?.hitArea?.setSize(W, H);
       place(this.scale.width, this.scale.height);
@@ -660,16 +658,16 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * GM：发放道具到仓库。面板在 GM 面板右边：
-   *   上面是全部道具（按编号排列，点一下选中），下面选数量（−10 / −1 / +1 / +10，
+   *   上面是全部道具（按 item.js 配置表的书写顺序排列，点一下选中），下面选数量（−10 / −1 / +1 / +10，
    *   也可以点数量框后直接用键盘输入数字，回车确认），点【发放】把道具加进 saveData.item。
    */
   toggleGmItemPanel() {
     if (this._gmItemPanel) { this._closeGmItemPanel(); return; }
     if (this._regionAdjustPanel) this._closeRegionImageAdjust();   // 两个面板在同一个位置，只开一个
 
-    const ids = Object.keys(ITEM).sort((a, b) => Number(a) - Number(b));
-    const W = 400, PAD = 10, MARGIN = 12;
-    const COLS = 3, CELL_GAP = 6, CELL_H = 26;
+    const ids = [...ITEM_ORDER]; // 按 item.js 配置表的书写顺序
+    const W = 520, PAD = 10, MARGIN = 12;
+    const COLS = 4, CELL_GAP = 6, CELL_H = 26;
     const CELL_W = (W - PAD * 2 - CELL_GAP * (COLS - 1)) / COLS;
     const rows = Math.ceil(ids.length / COLS);
     const gridTop = PAD + 26;
@@ -807,6 +805,193 @@ export class GameScene extends Phaser.Scene {
     if (this._gmItemKeyHandler) { this.input.keyboard?.off('keydown', this._gmItemKeyHandler); this._gmItemKeyHandler = null; }
     this._gmItemPanel.destroy(true);
     this._gmItemPanel = null;
+  }
+
+  // ── GM：读取玩家存档（时代存档 txt）──────────────────────────────
+
+  /** 选择玩家导出的加密 txt → 解密校验 → 打开查看面板；文件不对或被改过时给出提示 */
+  async gmReadSnapshot() {
+    const file = await pickTextFile(''); // 不限制后缀：万一浏览器把文件存成了别的名字也能选
+    if (!file) return;
+    let payload;
+    try {
+      payload = decryptSnapshot(file.text);
+    } catch (e) {
+      game.showTips(this, `读取失败：${e.message}`);
+      return;
+    }
+    if (!payload?.save) { game.showTips(this, '读取失败：文件里没有存档数据'); return; }
+    this.showSnapshotViewer(payload, file.name);
+  }
+
+  /** 把存档快照整理成查看面板里的段落：[{ title, lines: [文字] }] */
+  _buildSnapshotSections(payload) {
+    const d = payload.save ?? {};
+    const RES = { culture: '文化', food: '食物', magic: '魔石', mine: '矿石', wealth: '财富' };
+    const res = d.resource ?? {};
+    const race = RACES[d.race];
+    const sub = race?.subraces?.[d.subRace];
+    const exported = payload.exportedAt ? new Date(payload.exportedAt).toLocaleString() : '未知';
+    const sections = [];
+
+    sections.push({ title: '基本信息', lines: [
+      `存档名：${d.name || '（未命名）'}`,
+      `种族：${race?.name ?? d.race ?? '未知'}${sub ? ` · ${sub.name}` : ''}`,
+      `时代：${ERA[d.process?.era]?.name ?? d.process?.era ?? '未知'}　　回合：${d.process?.turn ?? 0}`,
+      `导出时间：${exported}`,
+    ] });
+
+    sections.push({ title: '资源', lines: Object.entries(RES).map(([k, name]) => {
+      const inc = res[`${k}_income`];
+      return `${name}：${Math.floor(res[k] ?? 0)}${inc != null ? `（每回合 ${inc >= 0 ? '+' : ''}${inc}）` : ''}`;
+    }) });
+
+    const grids = d.map?.grids ?? {};
+    const mains = Object.entries(grids).filter(([, g]) => g?.isMain);
+    const totalPop = Object.values(grids).reduce((sum, g) => sum + (Number(g?.population) || 0), 0);
+    sections.push({ title: `城市（${mains.length} 座，总人口 ${totalPop}）`, lines: mains.length
+      ? mains.map(([id, g]) => {
+        const region = REGION[g.region]?.name ?? '';
+        return `${g.name ?? id}：人口 ${g.population ?? 0}${region ? `，${region}` : ''}`;
+      })
+      : ['（没有城市）'] });
+
+    const STAT = [['hp', '生命'], ['physical_attack', '物攻'], ['spell_attack', '魔攻'], ['armor', '护甲'],
+      ['physical_defense', '物防'], ['magic_defense', '魔防'], ['mana', '魔力']];
+    const army = Object.values(d.military ?? {});
+    sections.push({ title: `兵组（${army.length} 个）`, lines: army.length
+      ? army.map(s => {
+        const name = MILITARY_UNIT[s.name]?.name ?? s.name;
+        const st = STAT.map(([k, n]) => `${n}${s.stats?.[k] ?? 0}`).join(' ');
+        const skills = Object.keys(s.ability ?? {}).filter(k => s.ability[k])
+          .map(k => MILITARY_SKILL[k]?.name ?? k).join('、');
+        return `${name} Lv.${s.level ?? 1}　${st}${skills ? `\n　　技能：${skills}` : ''}`;
+      })
+      : ['（没有兵组）'] });
+
+    const unlocked = Object.keys(d.tech_tree?.unlocked ?? {}).filter(k => d.tech_tree.unlocked[k]);
+    const researching = Object.entries(d.tech_tree?.researching ?? {});
+    sections.push({ title: `科技（已解锁 ${unlocked.length} 项）`, lines: [
+      unlocked.map(k => TECH_TREE[k]?.name ?? k).join('、') || '（无）',
+      ...(researching.length ? [`研究中：${researching.map(([k, n]) => `${TECH_TREE[k]?.name ?? k}（剩 ${n} 回合）`).join('、')}`] : []),
+    ] });
+
+    const schools = Object.entries(d.academy?.schools ?? {});
+    if (schools.length) {
+      sections.push({ title: '学派', lines: schools.map(([sk, sch]) => {
+        const def = ACADEMY_SKILL[sk];
+        const cats = Object.entries(sch?.categories ?? {})
+          .map(([ck, lv]) => `${def?.category?.[ck]?.name ?? ck} Lv.${lv}`).join('、');
+        return `${def?.name ?? sk}：${cats || '（还没选分支）'}`;
+      }) });
+    }
+
+    const bag = d.item ?? {};
+    const items = ITEM_ORDER.filter(id => (Number(bag[id]) || 0) > 0);
+    const unknown = Object.keys(bag).filter(id => !ITEM[id] && (Number(bag[id]) || 0) > 0);
+    sections.push({ title: `仓库（${items.length + unknown.length} 种）`, lines: items.length || unknown.length
+      ? [[...items.map(id => `${ITEM[id].name}×${bag[id]}`), ...unknown.map(id => `物品${id}×${bag[id]}`)].join('、')]
+      : ['（空）'] });
+
+    return sections;
+  }
+
+  /** 存档查看面板：可滚动的文字列表，底部【下载明文 JSON】【关闭】 */
+  showSnapshotViewer(payload, fileName = '') {
+    this._closeSnapshotViewer();
+    const { width, height } = this.scale;
+    const DEPTH = 2200;
+    const W = Math.min(820, width - 60), H = Math.min(640, height - 40);
+    const PAD = 24, TOP = 70, BOTTOM = 66;
+
+    const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.55)
+      .setDepth(DEPTH).setScrollFactor(0).setInteractive();
+    const panel = this.add.container(width / 2, height / 2).setDepth(DEPTH + 1).setScrollFactor(0);
+    panel.add(this.add.rectangle(0, 0, W, H, 0x12111e, 0.98).setStrokeStyle(2, 0xb8963e, 1));
+    panel.add(this.add.text(0, -H / 2 + 26, '玩家存档', {
+      fontSize: '22px', color: '#ffcc00', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5));
+    panel.add(this.add.text(0, -H / 2 + 52, fileName, {
+      fontSize: '12px', color: '#8a8a8a', padding: { top: 2 },
+    }).setOrigin(0.5));
+
+    // 内容（可滚动）
+    const areaTop = -H / 2 + TOP, areaH = H - TOP - BOTTOM, areaW = W - PAD * 2;
+    const content = this.add.container(0, 0);
+    panel.add(content);
+    let y = areaTop;
+    for (const sec of this._buildSnapshotSections(payload)) {
+      const t = this.add.text(-W / 2 + PAD, y, `◆ ${sec.title}`, {
+        fontSize: '16px', color: '#e6c77a', fontStyle: 'bold', padding: { top: 4 },
+      });
+      content.add(t);
+      y += t.height + 4;
+      for (const line of sec.lines) {
+        const l = this.add.text(-W / 2 + PAD + 12, y, line, {
+          fontSize: '14px', color: '#e8e2d0', padding: { top: 3 }, lineSpacing: 4,
+          wordWrap: { width: areaW - 12, useAdvancedWrap: true },
+        });
+        content.add(l);
+        y += l.height + 2;
+      }
+      y += 12;
+    }
+    const contentH = y - areaTop;
+    const maxScroll = Math.max(0, contentH - areaH);
+    const maskG = this.make.graphics();
+    maskG.fillStyle(0xffffff);
+    maskG.fillRect(width / 2 - W / 2 + 4, height / 2 + areaTop, W - 8, areaH);
+    content.setMask(maskG.createGeometryMask());
+
+    let scroll = 0;
+    const bar = this.add.graphics();
+    panel.add(bar);
+    const drawBar = () => {
+      bar.clear();
+      if (maxScroll <= 0) return;
+      const x = W / 2 - 12, thumbH = Math.max(30, areaH * areaH / contentH);
+      bar.fillStyle(0xffffff, 0.12).fillRoundedRect(x - 3, areaTop, 6, areaH, 3);
+      bar.fillStyle(0xb8963e, 0.9).fillRoundedRect(x - 3, areaTop + (areaH - thumbH) * (scroll / maxScroll), 6, thumbH, 3);
+    };
+    drawBar();
+    const onWheel = (ptr, objs, dx, dy) => {
+      if (maxScroll <= 0) return;
+      scroll = Phaser.Math.Clamp(scroll + dy * 0.6, 0, maxScroll);
+      content.y = -scroll;
+      drawBar();
+    };
+    this.input.on('wheel', onWheel);
+
+    // 按钮
+    const btnY = H / 2 - BOTTOM / 2;
+    const addBtn = (x, w, label, color, onClick) => {
+      const b = this.add.rectangle(x, btnY, w, 38, color, 1).setStrokeStyle(1, 0xffffff, 0.5)
+        .setInteractive({ useHandCursor: true });
+      const t = this.add.text(x, btnY, label, {
+        fontSize: '15px', color: '#ffffff', fontStyle: 'bold', padding: { top: 4 },
+      }).setOrigin(0.5);
+      b.on('pointerover', () => b.setAlpha(0.8));
+      b.on('pointerout', () => b.setAlpha(1));
+      b.on('pointerup', () => onClick());
+      panel.add([b, t]);
+    };
+    addBtn(-100, 170, '下载明文 JSON', 0x2980b9, () => {
+      const base = (fileName || '玩家存档.txt').replace(/\.txt$/i, '');
+      downloadText(`${base}_明文.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+    });
+    addBtn(100, 170, '关闭', 0x7f8c8d, () => this._closeSnapshotViewer());
+
+    this._snapshotViewer = { overlay, panel, maskG, onWheel };
+  }
+
+  _closeSnapshotViewer() {
+    const v = this._snapshotViewer;
+    if (!v) return;
+    this.input.off('wheel', v.onWheel);
+    v.maskG.destroy();
+    v.panel.destroy(true);
+    v.overlay.destroy();
+    this._snapshotViewer = null;
   }
 
   /**
@@ -1444,6 +1629,11 @@ export class GameScene extends Phaser.Scene {
     // 进入时代奖励：在晋升的这一刻直接发放进背包（和晋升结果在同一次存档里），
     // 不跟随奖励界面——玩家在界面弹出前关掉游戏也不会丢奖励
     const prize = this.grantEraPrize(data, info.nextEra);
+    // 非 GM 玩家：自动下载一份加密的时代存档（txt），GM 可以用【读取玩家存档】查看，见 system/saveExport.js
+    if (data.gm !== true) {
+      try { exportEraSnapshot(data, info.nextEra.name); }
+      catch (e) { console.error('导出时代存档失败:', e); }
+    }
     // 先播报时代名，播报关闭后再弹出奖励界面（没有奖励就不弹）
     this.showEraAnnouncement(info.nextEra.name, () => {
       if (prize.length > 0) this.showEraPrize(info.nextEra.name, prize);
@@ -1464,7 +1654,9 @@ export class GameScene extends Phaser.Scene {
       data.item[id] = (Number(data.item[id]) || 0) + count;
       list.push({ id, count });
     }
-    return list;
+    // 奖励界面按 item.js 配置表的书写顺序显示（和仓库一致），不按编号大小
+    const rank = (id) => { const i = ITEM_ORDER.indexOf(String(id)); return i === -1 ? Infinity : i; };
+    return list.sort((x, y) => rank(x.id) - rank(y.id));
   }
 
   /**
@@ -1499,8 +1691,9 @@ export class GameScene extends Phaser.Scene {
       .setDepth(DEPTH).setScrollFactor(0).setInteractive(); // 挡住下面的地图点击
     const panel = this.add.container(width / 2, height / 2).setDepth(DEPTH + 1).setScrollFactor(0);
 
-    // 物品格子：每行最多 5 个，多了换行
-    const BOX = 64, CELL_W = 96, CELL_H = 104, PER_ROW = 5;
+    // 物品格子：每行 5 个，奖励多时每行放更多（6 / 8 个），多了换行
+    const BOX = 64, CELL_W = 104, CELL_H = 108;
+    const PER_ROW = prize.length <= 10 ? 5 : prize.length <= 18 ? 6 : 8;
     const cols = Math.min(PER_ROW, prize.length);
     const rows = Math.ceil(prize.length / PER_ROW);
     const W = Math.max(360, cols * CELL_W + 60);
@@ -1599,9 +1792,11 @@ export class GameScene extends Phaser.Scene {
     });
     panel.add([btn, btnTxt]);
 
-    panel.setScale(0.9).setAlpha(0);
+    // 奖励特别多、面板比屏幕还大时，整体等比缩小到能完整放进屏幕（上下左右各留 20px）
+    const fitScale = Math.min(1, (width - 40) / W, (height - 40) / H);
+    panel.setScale(fitScale * 0.9).setAlpha(0);
     overlay.setAlpha(0);
-    this.tweens.add({ targets: panel, scale: 1, alpha: 1, duration: 200, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: panel, scale: fitScale, alpha: 1, duration: 200, ease: 'Back.easeOut' });
     this.tweens.add({ targets: overlay, alpha: 1, duration: 200 });
   }
 
