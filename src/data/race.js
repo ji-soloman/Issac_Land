@@ -8,6 +8,8 @@
 //   region     种族起始特区（REGION 表里的 key）
 //   found_terrain 该种族建立主城（初始主城 / 建设新城）允许的地形，值是 terrain.js 里的地形 key 列表
 //   des        种族特点说明（文字）
+//   habitat    （可选）栖息环境：'ocean' = 海洋种族（海底矿场取代普通矿场等），不写 = 陆地。
+//              子种族也可以写 habitat，覆盖种族的值（陆地种族的海洋子种族，或者反过来），见 isOceanRace
 //   des_done   （种族本身）已实装的 des 条目，原文照抄；玩家看到的种族描述只显示这些（getRaceMainDisplayDes），
 //              每实装一条效果就把对应条目加进来。子种族不用这个字段。
 //   subraces   子种族：{ name, region（子种族特区）, des（说明）, found_terrain_extra?（额外允许的建城地形）, cost_mods? }
@@ -465,6 +467,7 @@ export const RACES = {
   merfolk: {
     name: '人鱼',
     image: 'assets/races/human.jpg',
+    habitat: 'ocean', // 海洋种族：海底矿场取代矿场等，见 isOceanRace
     breeding: { food: 2, culture: 1 },
     region: 'harbor',
     found_terrain: WATER_TERRAINS,
@@ -883,6 +886,15 @@ export function getCityTerrainText(raceKey, subRaceKey) {
     .filter(t => TERRAIN[t])   // terrain.js 里没有的地形（如目前地图没有的沙漠）不显示
     .map(t => TERRAIN[t].name)
     .join('、');
+}
+
+// ── 栖息环境 ─────────────────────────────────────────
+
+/** 是不是海洋种族：子种族写了 habitat 就以子种族为准，否则看种族本身 */
+export function isOceanRace(raceKey, subRaceKey) {
+  const race = RACES[raceKey];
+  const habitat = race?.subraces?.[subRaceKey]?.habitat ?? race?.habitat;
+  return habitat === 'ocean';
 }
 
 // ── 描述显示 ─────────────────────────────────────────

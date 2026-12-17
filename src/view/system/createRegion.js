@@ -178,7 +178,7 @@ export class CreateRegion {
    * GM（saveData.gm === true）全部显示；普通玩家只看到"原始区域"里本种族能用的：
    *   · 不显示主城区（只会随建城生成）
    *   · 不显示带 update 等级的升级区域（荣耀之都、奥术之城等，只能走【升级区域】）
-   *   · 有 special({ race }) 的区域，种族不满足就不显示
+   *   · 有 special({ race, subRace }) 的区域，种族 / 子种族不满足就不显示
    *     （矿场 / 灵脉 / 养尸地、农田 / 灵田、原始部落等各族特区都按这条自动区分）
    */
   isRegionVisible(key, config, isGm) {
@@ -187,7 +187,7 @@ export class CreateRegion {
     if (config.update != null) return false;
     if (typeof config.special === 'function') {
       try {
-        if (!config.special({ race: this.data.race })) return false;
+        if (!config.special({ race: this.data.race, subRace: this.data.subRace })) return false;
       } catch (e) {
         return false;
       }
@@ -218,13 +218,14 @@ export class CreateRegion {
             tech: this.data.tech_tree.unlocked,
             grid: this.data.map.grids[this.gridId],
             race: this.data.race,
+            subRace: this.data.subRace,
           };
 
           isBuildable = !!config.canBuild(buildData);
 
           // 额外判断 config.special
           if (isBuildable && typeof config.special === 'function') {
-            isBuildable = !!config.special({ race: this.data.race });
+            isBuildable = !!config.special({ race: this.data.race, subRace: this.data.subRace });
           }
 
         } catch (e) {
@@ -369,7 +370,7 @@ export class CreateRegion {
     // 地形要求
     // terrainInfo 可以是文字，也可以是 ({ race }) => 文字（如人鱼的农田只能建在水域）
     const terrainStr = (typeof config.terrainInfo === 'function'
-      ? config.terrainInfo({ race: this.data.race })
+      ? config.terrainInfo({ race: this.data.race, subRace: this.data.subRace })
       : config.terrainInfo) || '任意';
     const terrainText = this.scene.add.text(centerX, currentY, `适用地形:\n${terrainStr}`, {
       fontSize: '18px', color: '#aaddff', align: 'center', lineSpacing: 8,

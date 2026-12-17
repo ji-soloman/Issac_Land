@@ -1,21 +1,29 @@
+import { isOceanRace } from './race.js';
+
 // ── 按种族区分可建地形的区域 ─────────────────────────────
-// 每个区域各写一份：{ 种族key: [地形key], default: 其他种族 }。农田和住宅区目前内容一样，但各自独立，改一个不影响另一个。
-// 农田：人鱼只能建在水域；矮人额外可以建在山脉；其他种族是平原、森林、丘陵
+// 每个区域各写一份：{ 种族key: [地形key], default: 其他种族, ocean: 海洋种族额外可建的地形 }。
+// ocean 是叠加的：海洋种族（race.js 的 habitat: 'ocean'，子种族可覆盖）在自己那一行的基础上，额外加上 ocean 里的地形。
+// 农田和住宅区目前内容一样，但各自独立，改一个不影响另一个。
+// 农田：平原、森林、丘陵；矮人额外可以建在山脉；海洋种族额外可以建在所有水域
 const FARM_TERRAINS = {
-  merfolk: ['coastal', 'river', 'neritic', 'ocean'],
   dwarf: ['land', 'forest', 'hills', 'mountain'],
   default: ['land', 'forest', 'hills'],
+  ocean: ['coastal', 'river', 'neritic', 'ocean'],
 };
-// 住宅区：人鱼只能建在水域；矮人额外可以建在山脉；其他种族是平原、森林、丘陵
+// 住宅区：平原、森林、丘陵；矮人额外可以建在山脉；海洋种族额外可以建在所有水域
 const LIVING_TERRAINS = {
-  merfolk: ['coastal', 'river', 'neritic', 'ocean'],
   dwarf: ['land', 'forest', 'hills', 'mountain'],
   default: ['land', 'forest', 'hills'],
+  ocean: ['coastal', 'river', 'neritic', 'ocean'],
 };
 const TERRAIN_NAME = { land: '平原', forest: '森林', hills: '丘陵', mountain: '山脉', coastal: '海岸', river: '河流', neritic: '浅海', ocean: '深海' };
-/** 从上面某张表里取这个种族的可建地形 */
-function raceTerrains(table, race) {
-  return table[race] ?? table.default;
+/** 从上面某张表里取这个种族（及子种族）的可建地形：种族自己那一行（没有就用 default），海洋种族再加上 ocean */
+function raceTerrains(table, race, subRace) {
+  const list = [...(table[race] ?? table.default)];
+  if (isOceanRace(race, subRace)) {
+    for (const t of table.ocean ?? []) if (!list.includes(t)) list.push(t);
+  }
+  return list;
 }
 /** 地形 key 列表 → “平原，森林，丘陵” */
 function terrainNames(list) {
@@ -43,8 +51,8 @@ export const REGION = {
   living: {
     name: '住宅区',
     // 可建地形见文件顶部 LIVING_TERRAINS
-    terrainInfo({ race } = {}) {
-      return terrainNames(raceTerrains(LIVING_TERRAINS, race));
+    terrainInfo({ race, subRace } = {}) {
+      return terrainNames(raceTerrains(LIVING_TERRAINS, race, subRace));
     },
     effect_info: '住房+6，加工品槽位+1，奇观槽位+1',
     effect: {
@@ -54,8 +62,8 @@ export const REGION = {
         processedItem_slot: 1,
       }
     },
-    canBuild({ grid, race }) {
-      return raceTerrains(LIVING_TERRAINS, race).includes(grid.terrain);
+    canBuild({ grid, race, subRace }) {
+      return raceTerrains(LIVING_TERRAINS, race, subRace).includes(grid.terrain);
     },
     category: {
       living: true,
@@ -66,8 +74,8 @@ export const REGION = {
   farm: {
     name: '农田',
     // 可建地形见文件顶部 FARM_TERRAINS
-    terrainInfo({ race } = {}) {
-      return terrainNames(raceTerrains(FARM_TERRAINS, race));
+    terrainInfo({ race, subRace } = {}) {
+      return terrainNames(raceTerrains(FARM_TERRAINS, race, subRace));
     },
     effect_info: '每回合食物+5；农作物槽位+1',
     effect: {
@@ -78,8 +86,8 @@ export const REGION = {
         food: 5,
       }
     },
-    canBuild({ grid, race }) {
-      return raceTerrains(FARM_TERRAINS, race).includes(grid.terrain);
+    canBuild({ grid, race, subRace }) {
+      return raceTerrains(FARM_TERRAINS, race, subRace).includes(grid.terrain);
     },
     special({ race }) {
       return race != 'ancient';
@@ -130,8 +138,38 @@ export const REGION = {
     canBuild({ grid, tech }) {
       return ['hills', 'mountain'].includes(grid.terrain) && tech.construction_3;
     },
-    special({ race }) {
-      return race != 'ancient' && race != 'voidwalker';
+    // 复苏古人用灵脉、虚海渡人用养尸地、海洋种族用海底矿场取代普通矿场
+    special({ race, subRace }) {
+      return race != 'ancient' && race != 'voidwalker' && !isOceanRace(race, subRace);
+    },
+    category: {
+      mine: true,
+    },
+    round: 3,
+    color: 'mine',
+  },
+  sea_mine: {
+    name: '海底矿场',
+    terrainInfo: '浅海，深海',
+    effect_info: '每回合矿石+1，魔石+1，若在浅海矿石额外+1，若在深海魔石额外+1',
+    requireInfo: '解锁科技【石器】',
+    special_info: '海洋种族的专属矿场',
+    effect: {
+      turn: {
+        mine({ grid }) {
+          return 1 + (grid.terrain == 'neritic' ? 1 : 0);
+        },
+        magic({ grid }) {
+          return 1 + (grid.terrain == 'ocean' ? 1 : 0);
+        },
+      }
+    },
+    canBuild({ grid, tech }) {
+      return ['neritic', 'ocean'].includes(grid.terrain) && tech.construction_3;
+    },
+    // 只有海洋种族（race.js 的 habitat: 'ocean'，子种族可以覆盖）能建，取代普通矿场
+    special({ race, subRace }) {
+      return isOceanRace(race, subRace);
     },
     category: {
       mine: true,
@@ -247,9 +285,8 @@ export const REGION = {
     special_info: '虚海渡人的专属牧场',
     effect: {
       normal: {
-        cavalry: 1,
         beast: 5,
-        livestock_slot: 1,
+        livestock_slot: 2,
       },
       turn: {
         food: 3,
@@ -360,7 +397,7 @@ export const REGION = {
   primitive_tribe: {
     name: '原始部落',
     terrainInfo: '平原，森林，丘陵',
-    effect_info: '每回合食物+3，矿石+1，文化+2；住房+2，农作物槽位+2',
+    effect_info: '每回合食物+3，矿石+1，文化+2，魔石+1，若在平原食物额外+1；住房+2，农作物槽位+2',
     special_info: '人类专属的农田特区',
     effect: {
       normal: {
@@ -368,9 +405,12 @@ export const REGION = {
         crop_slot: 2,
       },
       turn: {
-        food: 3,
+        food({ grid }) {
+          return 3 + (grid.terrain == 'land' ? 1 : 0);
+        },
         mine: 1,
         culture: 2,
+        magic: 1,  // 专属特区魔石 +1
       },
     },
     canBuild({ grid }) {
@@ -388,16 +428,21 @@ export const REGION = {
   pillage_altar: {
     name: '掠夺祭坛',
     terrainInfo: '平原，森林，山脉',
-    effect_info: '军事改革+1（最大+3）；每回合食物+2；住房+1，野兽人口+2，畜牧槽位+1',
+    effect_info: '军事改革+1（最大+3）；每回合食物+2，魔石+1，若在森林食物额外+1；住房+1，若在森林住房额外+1；野兽人口+2，畜牧槽位+1',
     special_info: '兽人专属的军事特区',
     effect: {
       normal: {
         beast: 2,
         livestock_slot: 1,
-        housing: 1,
+        housing({ grid }) {
+          return 1 + (grid.terrain == 'forest' ? 1 : 0);
+        },
       },
       turn: {
-        food: 3,
+        food({ grid }) {
+          return 2 + (grid.terrain == 'forest' ? 1 : 0);
+        },
+        magic: 1,  // 专属特区魔石 +1
       }
     },
     canBuild({ grid }) {
@@ -415,7 +460,7 @@ export const REGION = {
   star_grove: {
     name: '星语林地',
     terrainInfo: '丘陵，森林',
-    effect_info: '每回合食物+1，文化+3，若在森林文化额外+2；住房+2，奇物槽位+2',
+    effect_info: '每回合食物+2，文化+3，魔石+1，若在森林文化额外+2；住房+2，奇物槽位+2',
     special_info: '精灵专属的学院特区',
     effect: {
       normal: {
@@ -423,10 +468,11 @@ export const REGION = {
         magicalItem_slot: 2,
       },
       turn: {
-        food: 1,
+        food: 2,
         culture({ grid }) {
           return 3 + (grid.terrain == 'forest' ? 2 : 0);
-        }
+        },
+        magic: 1,  // 专属特区魔石 +1
       }
     },
     canBuild({ grid }) {
@@ -444,7 +490,7 @@ export const REGION = {
   cliff_hold: {
     name: '山壁营地',
     terrainInfo: '山脉，丘陵',
-    effect_info: '每回合矿石+2，魔石+1，若在山脉矿石额外+1；住房+2，矿物槽位+2',
+    effect_info: '每回合食物+1，矿石+2，魔石+2，若在山脉矿石额外+1；住房+2，矿物槽位+2',
     special_info: '矮人专属的矿场',
     effect: {
       normal: {
@@ -452,11 +498,11 @@ export const REGION = {
         mineItem_slot: 2,
       },
       turn: {
+        food: 1,
         mine({ grid }) {
           return 2 + (grid.terrain == 'mountain' ? 1 : 0);
         },
-        magic: 1,
-        culture: 1,
+        magic: 2,
       }
     },
     canBuild({ grid }) {
@@ -474,7 +520,7 @@ export const REGION = {
   tide_barbor: {
     name: '潮汐圣湾',
     terrainInfo: '海岸，浅海',
-    effect_info: '每回合矿石+2，魔石+1，文化+1；住房+2，水产槽位+2',
+    effect_info: '每回合食物+1，矿石+2，魔石+2，文化+1；住房+2，水产槽位+2',
     special_info: '人鱼的专属海港',
     effect: {
       normal: {
@@ -482,8 +528,9 @@ export const REGION = {
         aquatic_slot: 2,
       },
       turn: {
+        food: 1,
         mine: 2,
-        magic: 1,
+        magic: 2,
         culture: 1,
       }
     },
@@ -502,7 +549,7 @@ export const REGION = {
   necropolis_academy: {
     name: '亡灵塔',
     terrainInfo: '任意非水体',
-    effect_info: '每回合食物+2，文化+4；住房+2，通用槽位+1',
+    effect_info: '每回合食物+2，文化+4，魔石+1；住房+2，通用槽位+1',
     special_info: '亡灵专属的学院特区',
     effect: {
       normal: {
@@ -511,7 +558,8 @@ export const REGION = {
       },
       turn: {
         food: 2,
-        culture: 3,
+        culture: 4,
+        magic: 1,  // 专属特区魔石 +1
       }
     },
     canBuild({ grid }) {
@@ -529,7 +577,7 @@ export const REGION = {
   elemental_nexus: {
     name: '元素晶核',
     terrainInfo: '任意',
-    effect_info: '进入【奴隶时代】；每回合食物+2，文化+2；住房+1，通用槽位+1',
+    effect_info: '进入【奴隶时代】；每回合食物+2，文化+2，魔石+1；住房+1，通用槽位+1',
     special_info: '元灵的专属圣地',
     effect: {
       normal: {
@@ -539,6 +587,7 @@ export const REGION = {
       turn: {
         food: 2,
         culture: 2,
+        magic: 1,  // 专属特区魔石 +1
       },
     },
     canBuild({ grid }) {
@@ -556,7 +605,7 @@ export const REGION = {
   dao_academy: {
     name: '悟道台',
     terrainInfo: '任意非水体',
-    effect_info: '每回合矿石+1，文化+3；住房+2，通用槽位+1，科技槽位+1',
+    effect_info: '每回合矿石+1，文化+3，魔石+1，若在平原食物额外+1，若在山脉魔石额外+1；住房+2，通用槽位+1，科技槽位+1',
     special_info: '复苏古人专属的学院特区',
     effect: {
       normal: {
@@ -567,6 +616,12 @@ export const REGION = {
       turn: {
         mine: 1,
         culture: 3,
+        magic({ grid }) {
+          return 1 + (grid.terrain == 'mountain' ? 1 : 0);  // 专属特区魔石 +1；在山脉再 +1
+        },
+        food({ grid }) {
+          return grid.terrain == 'land' ? 1 : 0;
+        },
       }
     },
     canBuild({ grid }) {
@@ -584,7 +639,7 @@ export const REGION = {
   aorpse_ascension_altar: {
     name: '尸解飞升坛',
     terrainInfo: '任意地上地形',
-    effect_info: '每回合食物+1，文化+3；住房+2，通用槽位+1，科技槽位+1',
+    effect_info: '每回合食物+1，文化+3，魔石+1；住房+2，通用槽位+1，科技槽位+1',
     special_info: '虚海渡人专属的学院特区',
     effect: {
       normal: {
@@ -595,6 +650,7 @@ export const REGION = {
       turn: {
         food: 1,
         culture: 3,
+        magic: 1,  // 专属特区魔石 +1
       }
     },
     canBuild({ grid }) {
@@ -781,7 +837,7 @@ export const REGION = {
 //   2. 目标的类别（含 inherit_category）必须包含原区域的全部类别
 //   3. 若目标声明了 upgrade_from，则原区域必须在白名单内
 //   4. 目标所属组需解锁对应科技，且未用尽次数
-//   5. 目标的 special({race}) 若返回 false 则不可选
+//   5. 目标的 special({ race, subRace }) 若返回 false 则不可选
 export const REGION_UPGRADE_GROUP = {
   capital: {
     name: '王城',
@@ -850,7 +906,7 @@ export function getRegionUpgradeBlockReason(oldKey, newKey, saveData) {
     if (isUpgradeGroupUsed(saveData, group)) return `${REGION_UPGRADE_GROUP[group]?.name ?? group}升级次数已用尽`;
   }
 
-  if (typeof newR.special === 'function' && !newR.special({ race: saveData?.race })) {
+  if (typeof newR.special === 'function' && !newR.special({ race: saveData?.race, subRace: saveData?.subRace })) {
     return '当前种族无法使用该区域';
   }
   return null;
