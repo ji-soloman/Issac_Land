@@ -32,7 +32,8 @@ import { BUILDING } from '../data/building.js';
 import { applyRaceCostMods, RACES } from '../data/race.js';
 import { MILITARY_SKILL } from '../data/military_skill.js';
 import { ACADEMY_SKILL } from '../data/academy_skill.js';
-import { exportEraSnapshot, decryptSnapshot, pickTextFile, downloadText } from '../system/saveExport.js';
+import { exportEraSnapshot, decryptSnapshot, pickTextFile, downloadText, buildEraDetails } from '../system/saveExport.js';
+import { DUNGEON } from '../data/dungeon.js';
 import { ERA, getNextEraMissions, markEraFlag } from '../data/era.js';
 import { WONDER } from '../data/wonder.js';
 import { ITEM, ITEM_ORDER, getItemPropertyLines } from '../data/item.js';
@@ -850,11 +851,19 @@ export class GameScene extends Phaser.Scene {
     const sub = race?.subraces?.[d.subRace];
     const exported = payload.exportedAt ? new Date(payload.exportedAt).toLocaleString() : '未知';
     const sections = [];
+    // 明细：新版导出文件自带 details；旧版文件（format 1）没有，就从完整存档现算一份，缺的字段一律当空
+    let det = payload.details;
+    if (!det || typeof det !== 'object' || !Array.isArray(det.cities)) {
+      try { det = buildEraDetails(d); } catch (e) { console.error('整理存档明细出错', e); det = {}; }
+    }
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const turn = det.turn ?? d.process?.turn ?? payload.turn ?? 0;
 
     sections.push({ title: '基本信息', lines: [
       `存档名：${d.name || '（未命名）'}`,
       `种族：${race?.name ?? d.race ?? '未知'}${sub ? ` · ${sub.name}` : ''}`,
-      `时代：${ERA[d.process?.era]?.name ?? d.process?.era ?? '未知'}　　回合：${d.process?.turn ?? 0}`,
+      `时代：${ERA[d.process?.era]?.name ?? d.process?.era ?? '未知'}`,
+      `当前回合：第 ${turn} 回合`,
       `导出时间：${exported}`,
     ] });
 
@@ -863,15 +872,71 @@ export class GameScene extends Phaser.Scene {
       return `${name}：${Math.floor(res[k] ?? 0)}${inc != null ? `（每回合 ${inc >= 0 ? '+' : ''}${inc}）` : ''}`;
     }) });
 
+    // ── 城市：每座主城 + 它拥有的分城（区域、建筑、奇观；建造中的写在“建造倒计时”里）──
     const grids = d.map?.grids ?? {};
-    const mains = Object.entries(grids).filter(([, g]) => g?.isMain);
+    const cities = arr(det.cities);
     const totalPop = Object.values(grids).reduce((sum, g) => sum + (Number(g?.population) || 0), 0);
-    sections.push({ title: `城市（${mains.length} 座，总人口 ${totalPop}）`, lines: mains.length
-      ? mains.map(([id, g]) => {
-        const region = REGION[g.region]?.name ?? '';
-        return `${g.name ?? id}：人口 ${g.population ?? 0}${region ? `，${region}` : ''}`;
+    const terrainName = (t) => (t ? (terrain[t]?.name ?? t) : '');
+    const regionName = (k) => REGION[k]?.name ?? k;
+    const buildingName = (k) => BUILDING[k]?.name ?? k;
+    const gridLabel = (c) => {
+      const tn = terrainName(c?.terrain);
+      return `格点 ${c?.id ?? '?'}${tn ? `（${tn}）` : ''}`;
+    };
+    // 一个格点已建成的内容：区域、建筑、奇观
+    const builtText = (c) => {
+      const parts = [c?.region ? `区域：${regionName(c.region)}` : '区域：（未建）'];
+      const bs = arr(c?.buildings);
+      if (bs.length) parts.push(`建筑：${bs.map(buildingName).join('、')}`);
+      if (c?.wonder) parts.push(`奇观：${WONDER[c.wonder]?.name ?? c.wonder}`);
+      return parts.join('；');
+    };
+    const subCount = cities.reduce((n, c) => n + arr(c?.subCities).length, 0);
+    sections.push({ title: `城市（主城 ${cities.length} 座，分城 ${subCount} 座，总人口 ${totalPop}）`, lines: cities.length
+      ? cities.map(c => {
+        const subs = arr(c?.subCities);
+        const lines = [
+          `【主城】${c?.name || c?.id}（${gridLabel(c)}）　人口 ${c?.population ?? 0}`,
+          `　　${builtText(c)}`,
+          subs.length ? `　　分城（${subs.length} 座）：` : '　　分城：（无）',
+          ...subs.map(s => `　　　· ${gridLabel(s)}　${builtText(s)}`),
+        ];
+        return lines.join('\n');
       })
       : ['（没有城市）'] });
+    const orphans = arr(det.orphanSubCities);
+    if (orphans.length) {
+      sections.push({ title: `未归属的分城（${orphans.length} 座）`, lines: orphans.map(s =>
+        `${gridLabel(s)}（原属主城 ${s?.owner ?? '?'}）　${builtText(s)}`) });
+    }
+
+    // ── 建造倒计时：区域建造 / 升级、建筑建造、兵组训练、科技研究 ──
+    const countdown = [];
+    const gridCountdown = (c, owner) => {
+      const where = `${owner}·${gridLabel(c)}`;
+      const cr = c?.createRegion;
+      if (cr && cr.target) {
+        countdown.push(cr.upgrade
+          ? `${where}：区域「${regionName(cr.from) || '?'}」升级为「${regionName(cr.target)}」，还需 ${cr.num} 回合`
+          : `${where}：建造区域「${regionName(cr.target)}」，还需 ${cr.num} 回合`);
+      }
+      for (const b of arr(c?.createBuilding)) {
+        countdown.push(`${where}：建造建筑「${buildingName(b?.key)}」，还需 ${b?.num ?? 0} 回合`);
+      }
+    };
+    for (const c of cities) {
+      const owner = c?.name || c?.id;
+      gridCountdown(c, `${owner}（主城）`);
+      for (const s of arr(c?.subCities)) gridCountdown(s, `${owner}（分城）`);
+    }
+    for (const s of orphans) gridCountdown(s, '未归属分城');
+    for (const t of arr(det.training)) {
+      countdown.push(`训练兵组「${MILITARY_UNIT[t?.unitKey]?.name ?? t?.unitKey ?? '?'}」，还需 ${t?.round ?? 0} 回合`);
+    }
+    for (const r of arr(det.researching)) {
+      countdown.push(`研究科技「${TECH_TREE[r?.techId]?.name ?? r?.techId ?? '?'}」，还需 ${r?.round ?? 0} 回合`);
+    }
+    sections.push({ title: `建造倒计时（${countdown.length} 项）`, lines: countdown.length ? countdown : ['（没有进行中的建造）'] });
 
     const STAT = [['hp', '生命'], ['physical_attack', '物攻'], ['spell_attack', '魔攻'], ['armor', '护甲'],
       ['physical_defense', '物防'], ['magic_defense', '魔防'], ['mana', '魔力']];
@@ -893,15 +958,35 @@ export class GameScene extends Phaser.Scene {
       ...(researching.length ? [`研究中：${researching.map(([k, n]) => `${TECH_TREE[k]?.name ?? k}（剩 ${n} 回合）`).join('、')}`] : []),
     ] });
 
-    const schools = Object.entries(d.academy?.schools ?? {});
-    if (schools.length) {
-      sections.push({ title: '学派', lines: schools.map(([sk, sch]) => {
-        const def = ACADEMY_SKILL[sk];
-        const cats = Object.entries(sch?.categories ?? {})
-          .map(([ck, lv]) => `${def?.category?.[ck]?.name ?? ck} Lv.${lv}`).join('、');
-        return `${def?.name ?? sk}：${cats || '（还没选分支）'}`;
-      }) });
-    }
+    // ── 学派进度：每个学派已选的分支和等级（Lv.当前 / 最高）──
+    const schools = arr(det.academy);
+    sections.push({ title: '学派', lines: schools.length
+      ? schools.map(s => {
+        const def = ACADEMY_SKILL[s?.school];
+        const cats = Object.entries(s?.categories ?? {}).map(([ck, lv]) => {
+          const cat = def?.category?.[ck];
+          const max = Object.keys(cat?.skill ?? {}).length;
+          return `${cat?.name ?? ck} Lv.${lv}${max ? `/${max}` : ''}`;
+        }).join('、');
+        return `${def?.name ?? s?.school}：${cats || '（还没选分支）'}`;
+      })
+      : ['（还没有加入学派）'] });
+
+    // ── 副本进度：每一关的通关次数 ──
+    const cleared = det.dungeon?.cleared && typeof det.dungeon.cleared === 'object' ? det.dungeon.cleared : {};
+    const stageIds = Object.keys(DUNGEON ?? {});
+    const clearedIds = stageIds.filter(id => (Number(cleared[id]) || 0) > 0);
+    const unknownIds = Object.keys(cleared).filter(id => !DUNGEON?.[id] && (Number(cleared[id]) || 0) > 0);
+    sections.push({ title: `副本（已通关 ${clearedIds.length}/${stageIds.length} 关）`,
+      lines: clearedIds.length || unknownIds.length
+        ? [
+          ...stageIds.map(id => {
+            const n = Number(cleared[id]) || 0;
+            return `第 ${id} 关 ${DUNGEON[id]?.name ?? ''}：${n > 0 ? `通关 ${n} 次` : '未通关'}`;
+          }),
+          ...unknownIds.map(id => `关卡 ${id}：通关 ${cleared[id]} 次`),
+        ]
+        : ['（还没有通关过副本）'] });
 
     const bag = d.item ?? {};
     const items = ITEM_ORDER.filter(id => (Number(bag[id]) || 0) > 0);

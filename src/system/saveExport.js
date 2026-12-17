@@ -206,20 +206,102 @@ function safeName(s) {
   return String(s ?? '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || '玩家';
 }
 
+/** 把对象 / 字典转成 [key, value] 列表；不是对象（undefined / null / 数字等）时返回空列表，旧存档缺字段也不会报错 */
+function entriesOf(obj) {
+  return obj && typeof obj === 'object' ? Object.entries(obj) : [];
+}
+
+/** 一个格点上的区域、建筑、奇观、建造倒计时（只取存档里的原始 key，名字由查看面板再去翻译） */
+function gridDetail(id, g) {
+  const cr = g?.createRegion;
+  return {
+    id,
+    terrain: g?.terrain ?? '',
+    region: g?.region ?? '',
+    buildings: entriesOf(g?.buildings).filter(([, v]) => v).map(([k]) => k),
+    wonder: g?.wonder ?? '',
+    // 区域建造 / 升级倒计时：{ target, num, upgrade, from }
+    createRegion: cr && typeof cr === 'object'
+      ? { target: cr.targetRegion ?? '', num: Number(cr.num) || 0, upgrade: !!cr.upgrade, from: cr.from ?? '' }
+      : null,
+    // 建筑建造倒计时：[{ key, num }]
+    createBuilding: entriesOf(g?.createBuilding).map(([k, v]) => ({ key: k, num: Number(v?.num) || 0 })),
+  };
+}
+
+/**
+ * 从存档里整理出时代存档附带的明细（format 2 起导出时写进 payload.details）：
+ *   turn            当前回合
+ *   cities          每座主城：自己的区域 / 建筑 / 建造倒计时，以及它拥有的分城（subCities，每个分城同样带区域 / 建筑 / 倒计时）
+ *   orphanSubCities 所属主城已经不在存档里的分城（一般不会有，兜底显示）
+ *   training        兵组训练倒计时 [{ key, unitKey, round }]
+ *   researching     科技研究倒计时 [{ techId, round }]
+ *   academy         学派进度 [{ school, categories: { 分支: 等级 } }]，没有学派时为空列表
+ *   dungeon         副本进度 { cleared: { 关卡id: 通关次数 } }，没打过副本时 cleared 为空对象
+ * 任何字段在存档里不存在时都给空值，不会报错——GM 读取旧版本导出的文件（没有 details）时，
+ * 也是用这个函数从文件里完整的存档（payload.save）现算一份。
+ */
+export function buildEraDetails(saveData) {
+  const d = saveData && typeof saveData === 'object' ? saveData : {};
+  const grids = d.map?.grids && typeof d.map.grids === 'object' ? d.map.grids : {};
+  const mainIds = Object.keys(grids).filter(id => grids[id]?.isMain);
+
+  const cities = mainIds.map(id => {
+    const g = grids[id];
+    return {
+      ...gridDetail(id, g),
+      name: g?.name ?? '',
+      population: Number(g?.population) || 0,
+      subCities: Object.keys(grids)
+        .filter(sid => sid !== id && !grids[sid]?.isMain && String(grids[sid]?.hasMain ?? '') === String(id))
+        .map(sid => gridDetail(sid, grids[sid])),
+    };
+  });
+
+  const orphanSubCities = Object.keys(grids)
+    .filter(sid => {
+      const owner = grids[sid]?.hasMain;
+      return owner != null && owner !== '' && !grids[sid]?.isMain && !mainIds.includes(String(owner));
+    })
+    .map(sid => ({ ...gridDetail(sid, grids[sid]), owner: String(grids[sid].hasMain) }));
+
+  return {
+    turn: Number(d.process?.turn) || 0,
+    cities,
+    orphanSubCities,
+    training: entriesOf(d.military_training).map(([k, v]) => ({ key: k, unitKey: v?.unitKey ?? '', round: Number(v?.round) || 0 })),
+    researching: entriesOf(d.tech_tree?.researching).map(([k, v]) => ({ techId: k, round: Number(v) || 0 })),
+    academy: entriesOf(d.academy?.schools).map(([k, v]) => ({
+      school: k,
+      categories: Object.fromEntries(entriesOf(v?.categories).map(([ck, lv]) => [ck, Number(lv) || 0])),
+    })),
+    dungeon: {
+      cleared: Object.fromEntries(entriesOf(d.storage?.dungeon?.cleared).map(([k, v]) => [k, Number(v) || 0])),
+    },
+  };
+}
+
 /**
  * 生成时代存档快照并下载（非 GM 玩家进入新时代时调用）。
  * @param {object} saveData 当前存档
  * @param {string} eraName  新时代的名称（文件名用）
  */
 export function exportEraSnapshot(saveData, eraName) {
+  // format 2：在完整存档（save）之外，额外附带一份整理好的明细（details，见 buildEraDetails）。
+  // 读取时兼容 format 1（没有 details 的旧文件）：直接从 save 现算。
   const payload = {
-    format: 1,
+    format: 2,
     exportedAt: new Date().toISOString(),
     era: saveData?.process?.era ?? '',
     eraName: eraName ?? '',
     turn: saveData?.process?.turn ?? 0,
     save: JSON.parse(JSON.stringify(saveData ?? {})),
   };
+  try {
+    payload.details = buildEraDetails(payload.save);
+  } catch (e) {
+    console.error('整理时代存档明细出错，只导出完整存档', e); // 明细出错也不影响导出本身
+  }
   const fileName = `幻游存档_${safeName(saveData?.name)}_${safeName(eraName)}_第${payload.turn}回合.txt`;
   downloadText(fileName, encryptSnapshot(payload));
   return fileName;
