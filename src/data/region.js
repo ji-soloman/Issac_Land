@@ -590,7 +590,7 @@ export const REGION = {
       normal: {
         housing: 2,
         general_slot: 1,
-        technology_slot: 1,
+        tech_research_slot: 1,
       },
       turn: {
         food: 1,
@@ -604,7 +604,7 @@ export const REGION = {
       return race == 'voidwalker';
     },
     category: {
-      harbor: true,
+      academy: true,
     },
     round: 5,
     color: 'special',

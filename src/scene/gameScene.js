@@ -263,9 +263,9 @@ export class GameScene extends Phaser.Scene {
                   }
                   break;
               }
-              // 【征集物产】：写入资源并清除士兵状态
+              // 【征集资源】：写入资源并清除士兵状态
               if (actionMilitary.startsWith('get_resource_')) {
-                markEraFlag(data, 'get_resource'); // 时代任务记录：执行过征集物产（只记第一次）
+                markEraFlag(data, 'get_resource'); // 时代任务记录：执行过征集资源（只记第一次）
                 if (data.military[param.soldier]) {
                   delete data.military[param.soldier].currentStatus;
                 }

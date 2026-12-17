@@ -31,7 +31,7 @@ import { TECH_TREE } from './tech_tree.js';
 //   saveData.storage.era_flags = { [记录key]: true }
 // 目前记录的 key（写入位置见 gameScene.js 回合结算）：
 //   explore_terrain  执行过【探索地形】
-//   get_resource     执行过【征集物产】
+//   get_resource     执行过【征集资源】
 //   turn_end         结束过回合（进入过下一回合）
 // 以后新任务要记录别的行动，在结算处调用 markEraFlag(data, 'xxx') 即可。
 
@@ -89,7 +89,7 @@ export const ERA = {
         },
       },
       2: {
-        info: '在【军事】中执行一次【征集物产】',
+        info: '在【军事】中执行一次【征集资源】',
         filter({ savedata }) {
           return hasEraFlag(savedata, 'get_resource');
         },

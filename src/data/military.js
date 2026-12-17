@@ -41,7 +41,7 @@ export const MILITARY = {
     militaryRequired: true,
   },
   get_resource: {
-    name: '征集物产',
+    name: '征集资源',
     intro: 'XX开始向民众征集XX',
     filter: () => true,
   },

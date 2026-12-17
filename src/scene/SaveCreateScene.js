@@ -1,6 +1,6 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
 import { saveSystem } from '../system/saveSystem.js';
-import { RACES } from '../data/race.js';
+import { RACES, getRaceDisplayDes } from '../data/race.js';
 import { TAROT } from '../data/tarot.js';
 import { REGION } from '../data/region.js';
 
@@ -523,7 +523,7 @@ export class SaveCreateScene extends Phaser.Scene {
       // --- 描述（自动换行） ---
       const desText = this.add.text(
         0, -CARD_HEIGHT / 2 + 92,
-        this.wrapText(subrace.des, DES_CHARS_PER_LINE),
+        this.wrapText(getRaceDisplayDes(subrace.des), DES_CHARS_PER_LINE),  // 隐藏暂未实装的条目，见 race.js
         {
           fontSize: '13px',
           color: '#ffffff',

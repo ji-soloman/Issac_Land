@@ -260,6 +260,31 @@ export const game = {
     return null;
   },
 
+  /**
+   * 科技槽上限（同时研究的科技数量）：
+   *   存档基础值 tech_tree.tech_research_slot（新档 1；以后事件等“其他效果”直接加这个数）
+   *   + 已建成区域的 effect.normal.tech_research_slot（悟道台、尸解飞升坛 +1）
+   *   + 已建成建筑的 effect.normal.tech_research_slot
+   * 槽位是永久类效果，驻扎没付起 / 被关闭也照样算。
+   * @returns {{ total: number, parts: Array<{ source: string, value: number }> }}
+   */
+  getTechSlot(saveData) {
+    const base = Number(saveData?.tech_tree?.tech_research_slot ?? 1) || 0;
+    const parts = [{ source: '基础', value: base }];
+    let total = base;
+    const region = this.getRegionNormalSum(saveData, 'tech_research_slot');
+    total += region.total;
+    parts.push(...region.parts);
+    for (const g of Object.values(saveData?.map?.grids ?? {})) {
+      for (const [bKey, built] of Object.entries(g?.buildings ?? {})) {
+        const v = built ? BUILDING[bKey]?.effect?.normal?.tech_research_slot : 0;
+        const n = typeof v === 'function' ? v({ grid: g }) : v;
+        if (typeof n === 'number' && n) { total += n; parts.push({ source: BUILDING[bKey].name, value: n }); }
+      }
+    }
+    return { total, parts };
+  },
+
   /** 种族繁育单价（race.breeding 经种族 breed 修正），如人类 { food: 2 }、元灵 { mine: 1, culture: 1 } */
   getBreedUnitCost(saveData, gridId) {
     const base = { ...(RACES[saveData?.race]?.breeding ?? {}) };

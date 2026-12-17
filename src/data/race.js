@@ -8,6 +8,8 @@
 //   region     种族起始特区（REGION 表里的 key）
 //   found_terrain 该种族建立主城（初始主城 / 建设新城）允许的地形，值是 terrain.js 里的地形 key 列表
 //   des        种族特点说明（文字）
+//   des_done   （种族本身）已实装的 des 条目，原文照抄；玩家看到的种族描述只显示这些（getRaceMainDisplayDes），
+//              每实装一条效果就把对应条目加进来。子种族不用这个字段。
 //   subraces   子种族：{ name, region（子种族特区）, des（说明）, found_terrain_extra?（额外允许的建城地形）, cost_mods? }
 //   cost_mods  成本修正规则（种族和子种族都可以写）：{ 钩子名: [ { label, apply(cost, ctx) → 新 cost } ] }
 //              钩子名见下方 COST_HOOKS；先应用种族规则，再应用子种族规则。
@@ -125,6 +127,12 @@ export const RACES = {
     region: 'farm',
     found_terrain: BASE_CITY_TERRAINS,
     des: '2食物繁育；农田特区；可建造特殊建筑花环石柱（出产额外的食物）；每个城市的三种物产增加该城市的1商路。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2食物繁育',
+      '农田特区',
+      '可建造特殊建筑花环石柱（出产额外的食物）',
+    ],
     subraces: {
       a: {
         name: '平原种',
@@ -160,6 +168,13 @@ export const RACES = {
     region: 'academy',
     found_terrain: [...BASE_CITY_TERRAINS, 'forest'],
     des: '2食物2文化繁育；学院特区；可在森林建城；每种宝石物产增加法器类锻造成功率2%；可建造特殊建筑秘纹石柱（出产额外的文化）。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2食物2文化繁育',
+      '学院特区',
+      '可在森林建城',
+      '可建造特殊建筑秘纹石柱（出产额外的文化）',
+    ],
     subraces: {
       a: {
         name: '魔能种',
@@ -203,6 +218,11 @@ export const RACES = {
     region: 'military',
     found_terrain: BASE_CITY_TERRAINS,
     des: '2食物繁育；军事特区；可建造特殊建筑鲜血图腾柱（出产额外的骑兵人口）；每种畜牧物产减少1繁育人口需要的食物和1单位维护费用和购买非资源非材料的财富花费。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2食物繁育',
+      '军事特区',
+    ],
     cost_mods: {
       // 每种畜牧物产：繁育一个人口需要的食物 -1（物产系统上线前 countProducts 恒为 0，不生效）
       breed: [{
@@ -245,6 +265,13 @@ export const RACES = {
     region: 'mine',
     found_terrain: [...BASE_CITY_TERRAINS, 'mountain'],
     des: '2食物2矿石繁育；矿场特区；可在山脉建城；每种矿石物产增加防具类锻造成功率2%；可建造特殊建筑先祖石柱（出产额外的矿石）。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2食物2矿石繁育',
+      '矿场特区',
+      '可在山脉建城',
+      '可建造特殊建筑先祖石柱（出产额外的矿石）',
+    ],
     subraces: {
       a: {
         name: '黑铁种',
@@ -359,6 +386,11 @@ export const RACES = {
     region: 'pasture',
     found_terrain: BASE_CITY_TERRAINS,
     des: '2食物繁育；牧场特区；没有步兵类、远程类、角斗类和刺客类单位，以上单位都是骑兵单位（只有斥候类、骑兵类、野兽类、施法类、船只类、飞行类，且斥候类占用骑兵人口）；每种畜牧类物产增加1攻城器的攻城伤害；可建造特殊建筑大纛旗帜；可容纳额外的1种畜牧物产。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2食物繁育',
+      '可建造特殊建筑大纛旗帜',
+    ],
     subraces: {
       a: {
         name: '长生天种',
@@ -437,6 +469,13 @@ export const RACES = {
     region: 'harbor',
     found_terrain: WATER_TERRAINS,
     des: '2食物1文化繁育；港口特区；只能在水域（海洋、浅海、海岸、河流）建城；没有船只类，船只全部算作攻城器；海上海中战术宽度+2；每个城市的4种水产类物产在该城市的主城区增加加工品物产槽位1；可建造特殊建筑碧海珊瑚柱（可拥有额外的魔尘出产）。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2食物1文化繁育',
+      '港口特区',
+      '只能在水域（海洋、浅海、海岸、河流）建城',
+      '可建造特殊建筑碧海珊瑚柱（可拥有额外的魔尘出产）',
+    ],
     subraces: {
       a: {
         name: '海潮种',
@@ -583,6 +622,13 @@ export const RACES = {
     region: 'academy',
     found_terrain: ANY_LAND_TERRAINS,
     des: '2魔石繁育；学院特区；可造额外的纪念碑通灵塔；拥有额外的步兵人口加成；每种宝石类物产让己方单位受到的伤害降低1%；可以在幽暗地域建城（目前地图没有幽暗地域，按任意陆地处理）；所有单位被视为亡灵，免疫很多效果。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2魔石繁育',
+      '学院特区',
+      '可造额外的纪念碑通灵塔',
+      '可以在幽暗地域建城（目前地图没有幽暗地域，按任意陆地处理）',
+    ],
     subraces: {
       a: {
         name: '骷髅国王',
@@ -638,6 +684,13 @@ export const RACES = {
     region: 'holy',
     found_terrain: ANY_LAND_TERRAINS,
     des: '1矿石1文化繁育；圣地特区；无法研究生命变异学派，只能和其他元素生物进行元素融合；每种矿石类物产减少1建筑矿石消耗（包括奇观）；可以在对应元素地区建城（目前地图没有元素地区，按任意陆地处理）；可建造特殊建筑元素母柱（拥有额外的矿石出产）。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '1矿石1文化繁育',
+      '圣地特区',
+      '可以在对应元素地区建城（目前地图没有元素地区，按任意陆地处理）',
+      '可建造特殊建筑元素母柱（拥有额外的矿石出产）',
+    ],
     cost_mods: {
       // 每种矿石类物产：建筑矿石消耗 -1（包括奇观；物产系统上线前不生效）
       build_building: [{
@@ -721,6 +774,14 @@ export const RACES = {
     region: 'academy',
     found_terrain: BASE_CITY_TERRAINS,
     des: '2食物2文化繁育；学院特区；可以用条目征集魔石，消耗矿石兑换魔石；全单位升级+3x每时代仙缘掌握；开局解锁炼丹；可建造特殊建筑山门（取代栅栏）；灵田取代普通农田；灵脉取代矿场；可建造特殊建筑风水宝鼎。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2食物2文化繁育',
+      '学院特区',
+      '灵田取代普通农田',
+      '灵脉取代矿场',
+      '可建造特殊建筑风水宝鼎',
+    ],
     subraces: {
       a: {
         name: '灵宗',
@@ -759,6 +820,13 @@ export const RACES = {
     region: 'academy',
     found_terrain: BASE_CITY_TERRAINS,
     des: '2食物2文化繁育；学院特区；可以用条目征集魔石，用生物材料兑换魔石；施法单位升级+3x时代魍魉掌握；开局解锁炼金；可建造特殊建筑骨墙（取代栅栏）；血池取代牧场；养尸地取代矿场。',
+    // 已实装的种族描述条目（原文照抄）：给玩家看的种族描述只显示这些，见 getRaceMainDisplayDes；每实装一条就加进来
+    des_done: [
+      '2食物2文化繁育',
+      '学院特区',
+      '血池取代牧场',
+      '养尸地取代矿场',
+    ],
     subraces: {
       a: {
         name: '合欢宗',
@@ -815,6 +883,37 @@ export function getCityTerrainText(raceKey, subRaceKey) {
     .filter(t => TERRAIN[t])   // terrain.js 里没有的地形（如目前地图没有的沙漠）不显示
     .map(t => TERRAIN[t].name)
     .join('、');
+}
+
+// ── 描述显示 ─────────────────────────────────────────
+
+/**
+ * 暂时隐藏的描述条目：“每（个）时代 XX 学派升级 +N”“XX 学派单位每个时代升级次数 +N”这类，
+ * 学派按时代额外升级的规则还没实装，先不给玩家看。配置里的原文（des）保留不动，以后实装了把这条规则删掉即可。
+ */
+const HIDDEN_DES_RULES = [
+  (clause) => clause.includes('学派') && /每个?时代/.test(clause) && clause.includes('升级') && /\+\d+$/.test(clause),
+];
+
+/** 给玩家显示用的种族 / 子种族描述：按“；”拆开，去掉 HIDDEN_DES_RULES 命中的条目，再拼回去 */
+export function getRaceDisplayDes(des) {
+  const text = String(des ?? '').replace(/。$/, '');
+  const kept = text.split('；').map(s => s.trim()).filter(Boolean)
+    .filter(clause => !HIDDEN_DES_RULES.some(rule => rule(clause)));
+  return kept.length ? `${kept.join('；')}。` : '';
+}
+
+/**
+ * 给玩家显示用的【种族本身】描述：只显示 des_done 里列出的已实装条目（按 des 里的原顺序），
+ * 没实装的条目先不显示。没写 des_done 的种族按 getRaceDisplayDes 规则显示全部。
+ */
+export function getRaceMainDisplayDes(raceKey) {
+  const race = RACES[raceKey];
+  if (!race) return '';
+  if (!Array.isArray(race.des_done)) return getRaceDisplayDes(race.des);
+  const done = new Set(race.des_done);
+  const kept = String(race.des ?? '').replace(/。$/, '').split('；').map(t => t.trim()).filter(t => done.has(t));
+  return kept.length ? `${kept.join('；')}。` : '';
 }
 
 // ── 区域额外产出 ─────────────────────────────────────

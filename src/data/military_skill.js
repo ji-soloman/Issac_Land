@@ -84,7 +84,7 @@ export const MILITARY_SKILL = {
   explore_resource: {
     name: '探索物资',
     type: 'tag',
-    des: '可以向民众征集物产，或在领地区域内探索',
+    des: '可以向民众征集资源，或在领地区域内探索',
   },
   migration: {
     name: '开拓',

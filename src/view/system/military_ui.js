@@ -167,7 +167,7 @@ export class MilitarySystem {
   /**
    * 军事行动卡片的显示顺序：
    *   · hidden 的行动不显示（探索资源）
-   *   · 【征集物产】挪到原来【探索资源】的位置，原位置不再重复显示
+   *   · 【征集资源】挪到原来【探索资源】的位置，原位置不再重复显示
    */
   getDisplayActions() {
     const out = [];

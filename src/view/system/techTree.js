@@ -73,6 +73,18 @@ export class TechTreeSystem {
       }).setOrigin(0.5)
     );
 
+    // 左上角：科技槽（正在研究的数量 / 上限）
+    this.slotText = this.scene.add.text(40, this.TOP_PADDING / 2, '', {
+      fontSize: '20px',
+      color: '#ffd700',
+      fontStyle: 'bold',
+      stroke: '#3a2000',
+      strokeThickness: 3,
+      padding: { top: 4 },
+    }).setOrigin(0, 0.5);
+    this.container.add(this.slotText);
+    this.refreshSlotText();
+
     this.contentContainer = this.scene.add.container(0, 0);
     this.container.add(this.contentContainer);
 
@@ -82,6 +94,25 @@ export class TechTreeSystem {
     this.createScrollBar();
     this.createCloseButton();
     this.setupDragging();
+  }
+
+  /** 正在研究的科技数量 */
+  getResearchingCount() {
+    return Object.keys(this.saveData.tech_tree?.researching ?? {}).length;
+  }
+
+  /** 科技槽上限：存档基础值 + 已建成区域 / 建筑的 tech_research_slot（见 function.js getTechSlot） */
+  getTechSlot() {
+    return game.getTechSlot(this.saveData).total;
+  }
+
+  /** 刷新左上角的“科技槽（X/Y）”，满了变红 */
+  refreshSlotText() {
+    if (!this.slotText) return;
+    const used = this.getResearchingCount();
+    const max = this.getTechSlot();
+    this.slotText.setText(`科技槽（${used}/${max}）`);
+    this.slotText.setColor(used >= max ? '#ff6b6b' : '#ffd700');
   }
 
   tryInitData() {
@@ -797,8 +828,8 @@ export class TechTreeSystem {
       const btnX = popupWidth / 2;
       const btnY = currentY + BH / 2;
       const researchingTurns = this.saveData.tech_tree?.researching?.[id];
-      const researchingCount = Object.keys(this.saveData.tech_tree?.researching ?? {}).length;
-      const techSlot = this.saveData.tech_tree?.tech_research_slot ?? 1;
+      const researchingCount = this.getResearchingCount();
+      const techSlot = this.getTechSlot();
       const isSlotFull = !researchingTurns && researchingCount >= techSlot;
 
       const btnGroup = this.scene.add.container(btnX, btnY);
@@ -904,10 +935,8 @@ export class TechTreeSystem {
     // 再次做一下安全校验，防止异常调用
     if (!this.checkCanAfford(totalCost)) return;
 
-    // 科技槽检查：正在研究的数量不能超过 tech_research_slot
-    const researchingCount = Object.keys(this.saveData.tech_tree?.researching ?? {}).length;
-    const techSlot = this.saveData.tech_tree?.tech_research_slot ?? 1;
-    if (researchingCount >= techSlot) return;
+    // 科技槽检查：正在研究的数量不能超过科技槽上限（见 getTechSlot）
+    if (this.getResearchingCount() >= this.getTechSlot()) return;
 
     const turnsNeeded = this.getTechResearchRounds(tech);
 
@@ -934,6 +963,7 @@ export class TechTreeSystem {
         this.saveData.tech_tree.researching[id] = turnsNeeded;
 
         this.refreshTechNodeStyle(id);
+        this.refreshSlotText();
 
         saveSystem.save().then(() => {
           this.showTechInfo(id, tech, targetImage);

@@ -32,9 +32,10 @@
  * 技能是否解锁不需要单独记录：分支的当前 level 就决定了它解锁了哪些技能
  * （academy_skill.js 里 category.skill[等级] <= 当前 level 的技能都算解锁）。
  *
- * 分支等级本身不设上限，可以一直花文化升下去（消耗公式仍然是 10 * 2^(level-1)，
- * 逐级翻倍），只是 academy_skill.js 里配置到的技能就那么多——超过配置的最高等级
- * 之后继续升级只是单纯涨等级数字，不会再解锁新技能。点击"升级"按钮会先弹出一个
+ * 分支等级上限：默认 = 当前时代等级（ERA 的 order）+ 1（原始时代 Lv.2、奴隶时代 Lv.3……），
+ * 见 getBranchLevelCap。上限以内可以花文化升级（消耗公式仍然是 10 * 2^(level-1)，逐级翻倍）；
+ * academy_skill.js 里配置到的技能就那么多——超过配置的最高等级之后继续升级只是单纯涨等级数字，
+ * 不会再解锁新技能。点击"升级"按钮会先弹出一个
  * 二次确认弹窗（showUpgradeConfirm），确认消耗后才真正调用 upgradeCategory 执行。
  * 分支卡片上不再罗列已解锁的全部技能，改成一个"查看技能"入口（已解锁/未解锁的分支
  * 都能点，方便玩家在选之前先看看整条技能线值不值得选），点击后打开
@@ -50,6 +51,7 @@ import { ACADEMY_SKILL } from '../../data/academy_skill.js';
 import { MILITARY_SKILL } from '../../data/military_skill.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { applyRaceCostModsDetailed } from '../../data/race.js';
+import { ERA } from '../../data/era.js';
 
 // ── 兵组"携带技能 / 已学习技能"扩展 ──────────────────────────────────────
 // 兵组存档（saveData.military[soldierId]）原本只有 ability（当前携带、会在战斗里
@@ -275,6 +277,15 @@ export function getCategoryLevel(saveData, schoolKey, categoryKey) {
 }
 
 /** 某个分支的最高等级：取该分支技能表里出现过的最大等级 key（不是技能数量——比如飓风之灵只在4级有技能，最高等级仍然是4） */
+/**
+ * 学派分支的等级上限。默认 = 当前时代等级（ERA 的 order）+ 1；
+ * 以后种族 / 区域等效果要提高上限，在这里加上即可（升级按钮、确认、真正升级都走这里）。
+ */
+export function getBranchLevelCap(saveData) {
+  const eraOrder = ERA[saveData?.process?.era ?? 'primitive']?.order ?? 1;
+  return eraOrder + 1;
+}
+
 export function getCategoryMaxLevel(schoolKey, categoryKey) {
   const skillMap = ACADEMY_SKILL?.[schoolKey]?.category?.[categoryKey]?.skill ?? {};
   const levels = Object.keys(skillMap).map(Number);
@@ -758,8 +769,8 @@ export class AcademyViewer {
     container.add(nameText);
 
     if (unlocked) {
-      // 分支不设等级上限，可以一直升，所以这里只显示当前等级，不再显示"/ 最高等级"
-      const levelText = this._text(0, -cardHeight / 2 + 62, `等级 ${level}`, {
+      // 当前等级 / 等级上限（上限 = 时代等级 + 1，见 getBranchLevelCap）
+      const levelText = this._text(0, -cardHeight / 2 + 62, `等级 ${level} / ${getBranchLevelCap(this.saveData)}`, {
         fontSize: '16px', color: THEME.accent, fontStyle: 'bold',
       }).setOrigin(0.5);
       container.add(levelText);
@@ -810,8 +821,8 @@ export class AcademyViewer {
     // 从 1 级到配置表最高等级的完整技能线，见文件末尾的类定义。
     this._addViewSkillLink(container, dividerLocalY + 30, schoolKey, catKey, category.name);
 
-    // 升级按钮固定贴在卡片底部——分支不设等级上限，只要文化够、行动条够、
-    // 学院区/特区数量大于0，就可以一直升，点击后先弹出二次确认（showUpgradeConfirm）。
+    // 升级按钮固定贴在卡片底部——没到等级上限（时代等级 + 1）、文化够、行动条够、
+    // 学院区/特区数量大于0，就可以升级，点击后先弹出二次确认（showUpgradeConfirm）。
     // 这个代码分支只有 unlocked === true 才会走到，而 unlocked 只在玩家自己真正选择的
     // 学派（saveData.academy.schools[schoolKey] 有记录）下才可能为 true，浏览别的学派
     // 时 getCategoryLevel 恒为 0，永远不会走到这里，不需要再额外用 isActiveSchool 判断。
@@ -824,14 +835,15 @@ export class AcademyViewer {
     const canAfford = culture >= cost;
     const hasSlot = game.hasAvailableAction('civil');
     const hasDistrict = districtCount > 0;
+    const atCap = level >= getBranchLevelCap(this.saveData);
     // hasDistrict 这一条是关键：哪怕分支早就选好了、文化和行动条也都够，只要当前
     // 一个学院区/特区都没有，就不许继续升级——防止靠"临时建区→升级→拆区"的手法
     // 绕开"可选/可升分支数量取决于学院区数量"这个限制，见文件顶部的说明。
-    const canUpgrade = canAfford && hasSlot && hasDistrict && !pending;
+    const canUpgrade = !atCap && canAfford && hasSlot && hasDistrict && !pending;
 
     const { btnBg } = this._addActionButton(
       container, 0, btnY, 150, 40,
-      pending ? '处理中…' : '升级',
+      pending ? '处理中…' : (atCap ? '已达上限' : '升级'),
       canUpgrade
     );
 
@@ -842,7 +854,8 @@ export class AcademyViewer {
       btnBg.on('pointerdown', () => this.showUpgradeConfirm(schoolKey, catKey, category.name, level, cost, costInfo));
     } else if (!pending) {
       let reason = '';
-      if (!hasDistrict) reason = '没有学院区/特区';
+      if (atCap) reason = '等级上限 = 时代等级 + 1';
+      else if (!hasDistrict) reason = '没有学院区/特区';
       else if (!canAfford) reason = '文化不足';
       else if (!hasSlot) reason = '民生行动条已用完';
       if (reason) {
@@ -879,6 +892,8 @@ export class AcademyViewer {
     // 双重保险：按钮理论上在没有学院区/特区时已经不可点，这里再核实一次当前学院区数量，
     // 避免任何情况下（比如渲染状态没及时刷新）绕过"拆光学院区就不能继续升级"这条限制
     if (countAcademyDistricts(this.saveData.map?.grids) <= 0) return;
+    // 同样再核实一次等级上限（时代等级 + 1）
+    if (fromLevel >= getBranchLevelCap(this.saveData)) return;
     this._pendingUpgradeKeys.add(upgradeKey);
     this.render(); // 立刻刷新一次，让按钮马上进入"处理中"禁用态，避免请求还没返回时被重复点击
 

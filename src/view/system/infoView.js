@@ -1,6 +1,5 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
-import { RACES } from '../../data/race.js';
-import { TAROT } from '../../data/tarot.js';
+import { RACES, getRaceMainDisplayDes } from '../../data/race.js';
 import { ERA } from '../../data/era.js';
 import { get } from '../../system/i18n.js';
 
@@ -43,22 +42,17 @@ export class InfoSystem {
     // ====== 数据准备 ======
     const mapName = this.saveData.map_type;
     const raceName = RACES[this.saveData.race]?.name || this.saveData.race;
-    const tarotName = TAROT[this.saveData.tarot]?.name || this.saveData.tarot;
+    // 种族描述（只显示种族本身的，不显示子种族）
+    // 只显示已实装的条目（race.js 的 des_done），见 getRaceMainDisplayDes
+    const raceDes = getRaceMainDisplayDes(this.saveData.race);
 
+    // 塔罗牌暂时不显示（效果还没实装）
     const baseInfo = [
       { label: '文明', value: this.saveData.name },
       { label: 'era', value: this.saveData.process.era },
       { label: 'capital', value: this.saveData.capital },
       { label: '大陆', value: mapName },
       { label: 'race', value: raceName },
-      { label: '塔罗', value: tarotName },
-    ];
-
-    const resources = [
-      { label: get.translation('culture'), value: this.saveData.resource.culture },
-      { label: get.translation('food'), value: this.saveData.resource.food },
-      { label: get.translation('magic'), value: this.saveData.resource.magic },
-      { label: get.translation('wealth'), value: this.saveData.resource.wealth }
     ];
 
     const startY = -bgH / 2 + (bgH * 0.16);
@@ -100,43 +94,36 @@ export class InfoSystem {
 
       if (!isLeft) currentY += lineHeight;
     });
+    // 条目数是奇数时，最后一行只有左边一项，还没换行
+    if (baseInfo.length % 2 === 1) currentY += lineHeight;
 
-    currentY += 30;
-
-    // 资源标题
-    const resTitle = this.scene.add.text(0, currentY, '资源', {
-      fontSize: '26px',
-      color: '#ffcc00',
-      fontStyle: 'bold',
-      padding: { top: 10 },
-    }).setOrigin(0.5);
-    this.contentContainer.add(resTitle);
-
-    currentY += lineHeight + 10;
-
-    // 资源列表
-    resources.forEach((res, index) => {
-      const isLeft = index % 2 === 0;
-      const x = isLeft ? leftX : rightX;
-
-      const label = this.scene.add.text(x, currentY, `${res.label}:`, {
-        fontSize: '20px',
-        color: '#88ff88',
+    // ====== 种族特性：种族描述按“；”拆成一条一行 ======
+    if (raceDes) {
+      currentY += 10;
+      const desTitle = this.scene.add.text(0, currentY, '种族特性', {
+        fontSize: '26px',
+        color: '#ffcc00',
         fontStyle: 'bold',
         padding: { top: 10 },
-      }).setOrigin(0, 0.5);
+      }).setOrigin(0.5);
+      this.contentContainer.add(desTitle);
+      currentY += lineHeight - 5;
 
-      const value = this.scene.add.text(x + 70, currentY, res.value, {
-        fontSize: '20px',
-        color: '#ffffff',
-        stroke: '#000000',
-        strokeThickness: 3,
-      }).setOrigin(0, 0.5);
-
-      this.contentContainer.add([label, value]);
-
-      if (!isLeft) currentY += lineHeight;
-    });
+      const desWidth = bgW * 0.76;
+      raceDes.split('；').map(s => s.trim()).filter(Boolean).forEach(line => {
+        const t = this.scene.add.text(leftX, currentY, `· ${line}`, {
+          fontSize: '18px',
+          color: '#ffffff',
+          stroke: '#000000',
+          strokeThickness: 3,
+          lineSpacing: 4,
+          padding: { top: 4 },
+          wordWrap: { width: desWidth, useAdvancedWrap: true },
+        }).setOrigin(0, 0);
+        this.contentContainer.add(t);
+        currentY += t.height + 6;
+      });
+    }
 
     // 计算内容总高度
     const contentHeight = currentY - startY + 50;

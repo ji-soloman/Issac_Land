@@ -453,7 +453,7 @@ export const TECH_TREE = {
     name: '中央集权',
     info: '解锁升级区域【王城】',
     location: [11, 3],
-    cost: { wealth: 50, culture: 10, food: 25 }, // 加上时代固定文化 15 后，总消耗 = 50财富 + 25文化 + 25食物
+    cost: { wealth: 50, culture: 35, food: 50, mine: 50 }, // 加上时代固定文化 15 后，总消耗 = 50财富 + 50文化 + 50食物 + 50矿石
     effect: [],
     requires: ['gov_1','art_1'],
     era: 'asiaMinor',
