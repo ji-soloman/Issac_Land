@@ -1,6 +1,6 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
 import { DUNGEON_SHOP } from '../../data/dungeon_shop.js';
-import { ITEM, ITEM_CATEGORY } from '../../data/item.js';
+import { ITEM, ITEM_CATEGORY, getItemPropertyLines } from '../../data/item.js';
 import { game } from '../../system/function.js';
 import { saveSystem } from '../../system/saveSystem.js';
 
@@ -688,7 +688,7 @@ export class DungeonShopView {
     this.maskGfx = null;
   }
 
-  // ── 商品浮窗：名称（金色加粗）+ 说明 + 价格 ──────────────
+  // ── 商品浮窗：名称（金色加粗）+ 说明 + 细节参数（商品是道具时，和仓库一致）+ 价格 ──────────────
   _showTip(id, ptr) {
     this._hideTip();
     const goods = DUNGEON_SHOP[id];
@@ -709,6 +709,9 @@ export class DungeonShopView {
     };
     addLine(getGoodsName(id), { fontSize: '16px', color: '#ffcc44', fontStyle: 'bold' }, 6);
     if (info) addLine(info, { fontSize: '13px', color: '#dddddd' }, 6);
+    // 细节参数（ITEM[id].property，如属性 / 类别 / 等级），每项一行，和仓库一致
+    const propLines = goods?.item != null ? getItemPropertyLines(goods.item) : [];
+    if (propLines.length > 0) addLine(propLines.join('\n'), { fontSize: '13px', color: '#e6c77a' }, 6);
     addLine(`价格：${priceText(goods)}`, { fontSize: '13px', color: '#9ec7ff' }, 6);
 
     const H = ty - 6 + pad;

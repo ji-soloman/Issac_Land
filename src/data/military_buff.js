@@ -457,9 +457,11 @@ export const MILITARY_BUFF = {
         holder.removeBuff(holder, 19);               // 解除浴火
         removeBuffsOfType(holder, ['weaken']);       // 解除全部弱化类异常
         holder.log?.(`${holder.displayName}【浴火】重生，恢复了全部体力`);
+        // 【守护】【疲惫】是由浴火"转换"来的，不算进入新状态：不能被免疫（例如玄藏挡不住疲惫），
+        // 但之后仍然可以被其他解控 / 解除手段移除（见 battleSystem.js Player.applyBuff 的 opts.convert）
         const rounds = MILITARY_BUFF[19].rebirthRounds;
-        holder.applyBuff(holder, 17, rounds);        // 守护
-        holder.applyBuff(holder, 5, rounds);         // 疲惫
+        holder.applyBuff(holder, 17, rounds, { convert: true });  // 守护
+        holder.applyBuff(holder, 5, rounds, { convert: true });   // 疲惫
       },
     },
   },

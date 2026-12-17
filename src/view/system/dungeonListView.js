@@ -1,6 +1,6 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
 import { DUNGEON } from '../../data/dungeon.js';
-import { ITEM } from '../../data/item.js';
+import { ITEM, getItemPropertyLines } from '../../data/item.js';
 import {
   DungeonSelector, getDungeonLockReason, getDungeonChallengeBlockReason, getDungeonTurnLimit, getDungeonChallengedThisTurn,
 } from './dungeonSelector.js';
@@ -675,7 +675,8 @@ export class DungeonListView {
   }
 
   /**
-   * 物品浮窗：第一行物品名（金色加粗），其下依次是 info（说明）和 ref（获取途径），
+   * 物品浮窗（和仓库 packageView 的物品浮窗显示相同）：第一行物品名（金色加粗），
+   * 其下依次是 info（说明）、细节参数（ITEM[id].property，如属性 / 类别 / 等级）和 ref（获取途径），
    * 空字段不显示。浮窗跟随鼠标，贴近屏幕边缘时自动翻到指针另一侧。
    */
   _showItemTip(def, itemId, ptr) {
@@ -698,6 +699,9 @@ export class DungeonListView {
 
     addLine(def?.name ?? `物品${itemId}`, { fontSize: '16px', color: '#ffcc44', fontStyle: 'bold' }, 6);
     if (def?.info) addLine(def.info, { fontSize: '13px', color: '#dddddd' }, 6);
+    // 细节参数（ITEM[id].property，如属性 / 类别），每项一行，和仓库一致
+    const propLines = getItemPropertyLines(itemId);
+    if (propLines.length > 0) addLine(propLines.join('\n'), { fontSize: '13px', color: '#e6c77a' }, 6);
     if (def?.ref) addLine(def.ref, { fontSize: '13px', color: '#9ec7ff' }, 6);
 
     const H = ty - 6 + pad;

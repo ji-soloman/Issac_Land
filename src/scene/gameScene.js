@@ -35,7 +35,7 @@ import { ACADEMY_SKILL } from '../data/academy_skill.js';
 import { exportEraSnapshot, decryptSnapshot, pickTextFile, downloadText } from '../system/saveExport.js';
 import { ERA, getNextEraMissions, markEraFlag } from '../data/era.js';
 import { WONDER } from '../data/wonder.js';
-import { ITEM, ITEM_ORDER } from '../data/item.js';
+import { ITEM, ITEM_ORDER, getItemPropertyLines } from '../data/item.js';
 import { GREAT_PEOPLE } from '../data/great_people.js';
 import { military } from '../system/military.js';
 import { GRID_BTN_ASSETS } from '../data/gridButtonImages.js';
@@ -1724,7 +1724,7 @@ export class GameScene extends Phaser.Scene {
       fontSize: '15px', color: '#8a6a2a', padding: { top: 4 },
     }).setOrigin(0.5));
 
-    // 物品浮窗（样式和仓库的物品浮窗一致：名称 / 说明 / 获取途径）
+    // 物品浮窗（和仓库的物品浮窗一致：名称 / 说明 / 细节参数 / 获取途径）
     let tip = null;
     const hideTip = () => { if (tip) { tip.destroy(true); tip = null; } };
     const moveTip = (ptr) => {
@@ -1751,6 +1751,9 @@ export class GameScene extends Phaser.Scene {
       };
       addLine(def?.name ?? `物品${id}`, { fontSize: '16px', color: '#ffcc44', fontStyle: 'bold' }, 6);
       if (def?.info) addLine(def.info, { fontSize: '13px', color: '#dddddd' }, 6);
+      // 细节参数（ITEM[id].property，如属性 / 类别 / 等级），每项一行
+      const propLines = getItemPropertyLines(id);
+      if (propLines.length > 0) addLine(propLines.join('\n'), { fontSize: '13px', color: '#e6c77a' }, 6);
       if (def?.ref) addLine(def.ref, { fontSize: '13px', color: '#9ec7ff' }, 6);
       const TH = ty - 6 + pad;
       bg.setSize(TW, TH);

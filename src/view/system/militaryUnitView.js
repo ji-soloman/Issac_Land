@@ -2377,7 +2377,11 @@ class UnitDetailPage {
     // 面板本身也要能接住点击，避免点到面板空白处被当成点遮罩而关闭
     const block = this.scene.add.rectangle(0, 0, w, h, 0xffffff, 0).setInteractive();
     panel.add([bg, block]);
+    // 关闭时要执行的清理（如滚轮监听），由调用方通过 onClose 注册
+    const cleanups = [];
+    const onClose = (fn) => cleanups.push(fn);
     const close = () => {
+      for (const fn of cleanups.splice(0)) fn();
       overlay.destroy();
       panel.destroy(true);
       if (this._upModal?.panel === panel) this._upModal = null;
@@ -2389,7 +2393,7 @@ class UnitDetailPage {
     x.on('pointerdown', close);
     panel.add(x);
     this._upModal = { panel, close };
-    return { panel, w, h, close };
+    return { panel, w, h, close, onClose, closeBtn: x };
   }
 
   _closeUpgradeModal() {
@@ -2413,8 +2417,12 @@ class UnitDetailPage {
     const ids = ITEM_ORDER.filter(id => ITEM[id]?.upgrade && (Number(bag[id]) || 0) > 0);
 
     const W = 460, ROW_H = 70, ROW_GAP = 8, HEAD = 56, PAD = 20;
-    const H = ids.length === 0 ? 150 : HEAD + ids.length * (ROW_H + ROW_GAP) - ROW_GAP + PAD;
-    const { panel, close } = this._openUpgradeModal(W, H);
+    // 列表总高度；弹窗高度最多到屏幕高度 - 120，超出部分在列表区里滚动查看
+    const listH = ids.length === 0 ? 0 : ids.length * (ROW_H + ROW_GAP) - ROW_GAP;
+    const { width: SCR_W, height: SCR_H } = this.scene.scale;
+    const viewH = ids.length === 0 ? 0 : Math.min(listH, SCR_H - 120 - HEAD - PAD);
+    const H = ids.length === 0 ? 150 : HEAD + viewH + PAD;
+    const { panel, close, onClose, closeBtn } = this._openUpgradeModal(W, H);
     const add = (o) => { panel.add(o); return o; };
     add(this.scene.add.text(0, -H / 2 + 26, replacing ? '更换辅助材料' : '选择辅助材料', {
       fontSize: '18px', color: '#2c1a00', fontStyle: 'bold', padding: { top: 4 },
@@ -2428,6 +2436,23 @@ class UnitDetailPage {
     }
 
     const RW = W - PAD * 2;
+    // 列表放进单独的容器，用遮罩裁到可视区域；滚动时只移动这个容器
+    const list = this.scene.add.container(0, 0);
+    add(list);
+    const viewTopLocal = -H / 2 + HEAD;              // 可视区域顶部（面板内坐标）
+    const viewTopWorld = SCR_H / 2 + viewTopLocal;   // 可视区域顶部（屏幕坐标，面板在屏幕正中）
+    const maxScroll = Math.max(0, listH - viewH);
+    let scrollY = 0;
+    // 点击是否落在可视区域内（遮罩只管显示，不管点击，滚出去的行仍然能被点到，要自己挡掉）
+    const inView = (p) => p.y >= viewTopWorld && p.y <= viewTopWorld + viewH;
+    const inPanel = (p) => Math.abs(p.x - SCR_W / 2) <= W / 2 && Math.abs(p.y - SCR_H / 2) <= H / 2;
+    if (maxScroll > 0) {
+      const maskG = this.scene.make.graphics({ add: false });
+      maskG.fillStyle(0xffffff).fillRect(SCR_W / 2 - W / 2, viewTopWorld, W, viewH);
+      list.setMask(maskG.createGeometryMask());
+      onClose(() => maskG.destroy());
+    }
+
     ids.forEach((id, i) => {
       const def = ITEM[id];
       const owned = Number(bag[id]) || 0;
@@ -2466,23 +2491,60 @@ class UnitDetailPage {
         fontSize: '13px', color: '#8a6a2e', align: 'right', lineSpacing: 2, padding: { top: 4 },
       }).setOrigin(1, 0.5));
       if (!usable) row.setAlpha(0.6);
-      add(row);
+      list.add(row);
 
       if (usable) {
         const hit = this.scene.add.rectangle(0, top + ROW_H / 2, RW, ROW_H, 0xffffff, 0)
           .setInteractive({ useHandCursor: true });
         hit.on('pointerover', () => box.setAlpha(0.7));
         hit.on('pointerout', () => box.setAlpha(1));
-        hit.on('pointerdown', () => {
+        hit.on('pointerdown', (pointer) => {
+          // 滚出可视区域的行：点在面板外就当作点遮罩（关闭），点在面板内就忽略
+          if (!inView(pointer)) { if (!inPanel(pointer)) close(); return; }
           if (replacing) state.materials[replaceIndex] = id;
           else if (state.materials.length < MAX) state.materials.push(id);
           else return;
           close();
           this._rerenderUpgradeTab();
         });
-        add(hit);
+        list.add(hit);
       }
     });
+
+    if (maxScroll <= 0) return;
+
+    // 列表向上滚时会压在右上角 × 下面，把 × 提到最上层，保证始终能点到
+    panel.bringToTop(closeBtn);
+
+    // ── 滚动条：可拖动滑块、点轨道跳转、鼠标滚轮 ──
+    const TRACK_X = W / 2 - 10;
+    const thumbH = Math.max(30, viewH * viewH / listH);
+    const track = add(this.scene.add.rectangle(TRACK_X, viewTopLocal + viewH / 2, 8, viewH, 0x000000, 0.15)
+      .setInteractive({ useHandCursor: true }));
+    const thumb = add(this.scene.add.rectangle(TRACK_X, viewTopLocal + thumbH / 2, 8, thumbH, 0xb8963e, 1)
+      .setInteractive({ useHandCursor: true, draggable: true }));
+    const setScroll = (v) => {
+      scrollY = Phaser.Math.Clamp(v, 0, maxScroll);
+      list.y = -scrollY;
+      thumb.y = viewTopLocal + thumbH / 2 + (viewH - thumbH) * (scrollY / maxScroll);
+    };
+    // 拖动滑块：按指针移动的距离换算成滚动量（不依赖容器内的 dragY 坐标）
+    let dragStart = null;
+    thumb.on('dragstart', (pointer) => { dragStart = { y: pointer.y, scroll: scrollY }; });
+    thumb.on('drag', (pointer) => {
+      if (!dragStart) return;
+      setScroll(dragStart.scroll + (pointer.y - dragStart.y) * maxScroll / (viewH - thumbH));
+    });
+    thumb.on('dragend', () => { dragStart = null; });
+    // 点轨道：滑块中心跳到点击位置
+    track.on('pointerdown', (pointer) => {
+      const ratio = (pointer.y - viewTopWorld - thumbH / 2) / (viewH - thumbH);
+      setScroll(ratio * maxScroll);
+    });
+    // 鼠标滚轮：弹窗打开期间整屏都能滚这个列表，关闭时移除监听
+    const onWheel = (pointer, objs, dx, dy) => setScroll(scrollY + dy * 0.6);
+    this.scene.input.on('wheel', onWheel);
+    onClose(() => this.scene.input.off('wheel', onWheel));
   }
 
   /** 升级确认：列出等级变化、财富消耗和要消耗的材料，确认后执行 */

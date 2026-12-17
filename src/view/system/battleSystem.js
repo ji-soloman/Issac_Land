@@ -4030,10 +4030,24 @@ class Player {
    * @param {Player} target
    * @param {number|string} key   - MILITARY_BUFF 的 key，例如诅咒是 2
    * @param {number} rounds       - 本次施加的持续轮次数
+   * @param {object} [opts]
+   * @param {boolean} [opts.convert] - 由别的状态"转换"而来（例如【浴火】触发后变成【守护】【疲惫】）：
+   *   不算"进入"一种新状态，所以不广播 onBeforeApplyBuff（不能被免疫、取消、改轮次或再转换），
+   *   也不触发 onApply 进入时钩子；状态本身照常生效，之后仍可以被解控 / 解除弱化等手段移除
    * @returns {boolean} 最终是否施加成功（被取消 / 轮次不合法返回 false）
    */
-  applyBuff(target, key, rounds) {
+  applyBuff(target, key, rounds, opts = {}) {
     if (!this.battle || !target || !(rounds > 0)) return false;
+
+    if (opts.convert) {
+      if (!target.buffs) target.buffs = {};
+      target.buffs[key] = Math.max(target.buffs[key] ?? 0, rounds);
+      const name = MILITARY_BUFF[key]?.name ?? key;
+      const suffix = Number.isFinite(target.buffs[key]) ? `（剩余${target.buffs[key]}轮）` : '';
+      this.log(`${target.displayName}转为【${name}】状态${suffix}`);
+      this.battle._updateBuffIcons(this.battle._troopRecordMap.get(target.instanceId));
+      return true;
+    }
 
     // 即将进入状态：交给场上所有 buff 的 trigger.onBeforeApplyBuff 判定（取消 / 改轮次 / 转换）。
     // buffKey 用 getter/setter 包一层，保证"只能被转换一次"：第一次赋值生效并标记 converted，之后的赋值忽略

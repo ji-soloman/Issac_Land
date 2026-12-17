@@ -52,7 +52,9 @@ export const DUNGEON = {
     team: ['2', '2', '1', '1'],
     position: 'defend',
     // 通关奖励：{ [物品编号]: 数量 }，物品编号对应 data/item.js 的 ITEM
-    // 11 = 远古遗物（副本积分），101 = 祭祀符文
+    // 11 = 远古遗物（副本积分），101 = 祭祀符文，102 = 古代石核，103 = 守卫徽记，
+    // 104 = 羽蛇之羽，106 = 雨神面具，107 = 巨像核心，109 = 冥界神核
+    // init_buff（开局自带状态，编号见 military_buff.js）：13 皇威，14 麟佑，15 凤隐，16 玄藏，17 守护，19 浴火，20 嘲讽
     reward: {
       11: 3,
       101: 1,
@@ -185,16 +187,17 @@ export const DUNGEON = {
         image: "assets/dungeon/boss/7.png",
         equipments: {},
         basic_stats: {
-          physical_attack: 15,
-          spell_attack: 0,
+          physical_attack: 0,
+          spell_attack: 15,
           hp: 150,
           armor: 25,
           mana: 50,
           military_order: 3,
         },
         special_ability: {
-          magic_fire_lv1_1: true,
-          magic_ice_lv2_1: true,
+          mutation_blood_lv2_1: true,
+          mutation_nether_lv2_1: true,
+          nomad_fight_lv1_1: true,
         },
         init_buff: {
           14: true,
@@ -229,7 +232,7 @@ export const DUNGEON = {
     position: 'defend',
     reward: {
       11: 5,
-      102: 1,
+      103: 1,
     },
   },
 
@@ -251,13 +254,16 @@ export const DUNGEON = {
           military_order: 2,
         },
         special_ability: {
-          magic_fire_lv1_1: true,
-          magic_fire_lv3_1: true,
-          magic_ice_lv2_1: true,
+          feathered_serpent_wrath: true,
+          wind_lv3_1: true,
+          lightning_lv1_1: true,
         },
         init_buff: {
-          15: true,
+          13: true,
           16: true,
+          17: true,
+          14: true,
+          15: true,
         }
       },
       2: {
@@ -289,16 +295,16 @@ export const DUNGEON = {
         image: "assets/dungeon/boss/7.png",
         equipments: {},
         basic_stats: {
-          physical_attack: 15,
-          spell_attack: 0,
+          physical_attack: 0,
+          spell_attack: 15,
           hp: 150,
           armor: 25,
           mana: 50,
           military_order: 3,
         },
         special_ability: {
-          magic_fire_lv1_1: true,
-          magic_ice_lv2_1: true,
+          mutation_nether_lv2_1: true,
+          nomad_fight_lv1_1: true,
         },
         init_buff: {
           14: true,
@@ -310,8 +316,7 @@ export const DUNGEON = {
     position: 'defend',
     reward: {
       11: 6,
-      101: 2,
-      102: 1,
+      104: 1,
     },
   },
 
@@ -333,14 +338,16 @@ export const DUNGEON = {
           military_order: 2,
         },
         special_ability: {
-          magic_fire_lv1_1: true,
-          magic_fire_lv3_1: true,
-          magic_ice_lv1_1: true,
-          magic_ice_lv2_1: true,
+          magic_ice_lv4_1: true,
+          lightning_lv3_1: true,
+          wind_lv3_1: true,
         },
         init_buff: {
-          15: true,
+          13: true,
           16: true,
+          17: true,
+          14: true,
+          15: true,
         }
       },
       2: {
@@ -392,9 +399,8 @@ export const DUNGEON = {
     team: ['3', '2', '1', '2'],
     position: 'defend',
     reward: {
-      11: 7,
-      101: 2,
-      102: 1,
+      11: 6,
+      106: 1,
     },
   },
 
@@ -416,13 +422,16 @@ export const DUNGEON = {
           military_order: 1,
         },
         special_ability: {
-          magic_fire_lv1_1: true,
-          magic_ice_lv2_1: true,
+          berserk_might_lv4_1: true,
+          berserk_might_lv2_1: true,
+          nomad_fight_lv3_1: true,
         },
         init_buff: {
+          13: true,
+          16: true,
+          17: true,
           14: true,
           15: true,
-          17: true,
         }
       },
       2: {
@@ -472,9 +481,8 @@ export const DUNGEON = {
     team: ['3', '2', '1'],
     position: 'defend',
     reward: {
-      11: 8,
-      101: 2,
-      102: 2,
+      11: 6,
+      107: 1,
     },
   },
 
@@ -496,70 +504,48 @@ export const DUNGEON = {
           military_order: 1,
         },
         special_ability: {
-          magic_fire_lv1_1: true,
-          magic_fire_lv3_1: true,
-          magic_ice_lv1_1: true,
-          magic_ice_lv2_1: true,
+          mutation_nether_lv2_1: true,
+          mutation_nether_lv3_1: true,
+          lightning_lv3_1: true,
         },
         init_buff: {
-          14: true,
-          15: true,
+          13: true,
           16: true,
           17: true,
+          14: true,
+          15: true,
+          19: true,
         }
       },
       2: {
-        name: '冥界守卫',
+        name: '祭祀守卫',
         type: "fighting",
-        image: "assets/dungeon/boss/10.png",
+        image: "assets/dungeon/boss/7.png",
         equipments: {},
         basic_stats: {
-          physical_attack: 22,
-          spell_attack: 8,
-          hp: 280,
-          armor: 35,
-          mana: 80,
-          military_order: 2,
+          physical_attack: 0,
+          spell_attack: 17,
+          hp: 180,
+          armor: 30,
+          mana: 50,
+          military_order: 3,
         },
         special_ability: {
-          magic_fire_lv1_1: true,
-          magic_ice_lv2_1: true,
+          mutation_nether_lv2_1: true,
+          mutation_nether_lv1_1: true,
         },
         init_buff: {
           14: true,
           17: true,
         }
       },
-      3: {
-        name: '冥界祭司',
-        type: "ranged",
-        image: "assets/dungeon/boss/9.png",
-        equipments: {},
-        basic_stats: {
-          physical_attack: 8,
-          spell_attack: 24,
-          hp: 200,
-          armor: 25,
-          mana: 150,
-          military_order: 3,
-        },
-        special_ability: {
-          magic_fire_lv1_1: true,
-          magic_fire_lv3_1: true,
-          magic_ice_lv2_1: true,
-        },
-        init_buff: {
-          15: true,
-          16: true,
-        }
-      },
     },
-    team: ['2', '3', '1', '2'],
+    team: ['2', '2', '1', '2'],
     position: 'defend',
     reward: {
       11: 10,
-      101: 3,
-      102: 2,
+      104: 1,
+      109: 1,
     },
   },
 }

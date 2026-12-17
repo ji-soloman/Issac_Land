@@ -54,6 +54,13 @@ function attackTotal(player) {
 function canKill(target, dmg) {
   return (target?.currentHp ?? 0) + (target?.currentArmor ?? 0) <= dmg;
 }
+// 【飞檐溅雪】用：对这个目标施放的收益。满收益 10，其中【恐惧】(6) 占 70%、【衰弱】(9) 占 30%，
+// 目标已经有的那种状态不再算收益；两种都已经有 → 0.2（比普通攻击的 1 还低，基本不会用）
+function iceLv4Value(t) {
+  const fear = t?.hasBuff?.(6), weak = t?.hasBuff?.(9);
+  if (fear && weak) return 0.2;
+  return 10 * ((fear ? 0 : 0.7) + (weak ? 0 : 0.3));
+}
 // 从数组里随机取一个
 function pickRandom(list) {
   return list.length > 0 ? list[Math.floor(Math.random() * list.length)] : null;
@@ -497,9 +504,19 @@ export const MILITARY_SKILL = {
     level: 4,
     des: '对目标造成3×武器等级的魔法伤害，然后令其进入2轮【恐惧】和【衰弱】状态。',
     cost: { mana: 3 }, // 描述未写消耗，按4级技能暂定
-    effect: 10,
+    // 动态收益：按可选目标里最划算的那个算（见文件顶部 iceLv4Value）：
+    //   两种都没有 → 10；已有【恐惧】→ 3；已有【衰弱】→ 7；两种都有 → 0.2
+    effect(player, { candidates }) {
+      if (candidates.length === 0) return 0;
+      return Math.max(...candidates.map(iceLv4Value));
+    },
     term: {
       buff: [6, 9],
+    },
+    // AI 选目标：选收益最高的目标（优先没有【恐惧】的），收益相同随机
+    aiSelectTargets(player, candidates) {
+      const best = Math.max(...candidates.map(iceLv4Value));
+      return [pickRandom(candidates.filter(t => iceLv4Value(t) === best))];
     },
     skill(player, targets) {
       const target = targets[0];
@@ -1017,11 +1034,15 @@ export const MILITARY_SKILL = {
     des: '令自身及己方站位最靠前的目标获得等同于2×自身魔法攻击的护甲。',
     level: 2,
     cost: { mana: 2 },
-    // 自己站在最前面（护甲翻倍给自己）时更高；最前面的单位没有护甲时再加 1
+    // 自己站在最前面（护甲翻倍给自己）时更高；最前面的单位没有护甲时再加 1；
+    // 自己和最前面的队友都已经"护甲 + 当前体力 > 体力上限"（护甲已经够厚）时，收益降到 0.5（比普通攻击的 1 还低）
     effect(player) {
       const front = (player.owner?.troops ?? []).find(t => t.isAlive?.());
       const base = front === player ? 6 : 4;
-      return base + ((front?.currentArmor ?? 0) <= 0 ? 1 : 0);
+      const value = base + ((front?.currentArmor ?? 0) <= 0 ? 1 : 0);
+      const thick = (t) => (t.currentArmor ?? 0) + (t.currentHp ?? 0) > (t.maxHp ?? t.stats?.hp ?? 0);
+      const receivers = [...new Set([player, front].filter(Boolean))];
+      return receivers.every(thick) ? 0.5 : value;
     },
     targeting: {
       auto: true,
