@@ -1,4 +1,4 @@
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import BootScene from '../scene/bootscene.js';
 import { SaveSelectScene } from '../scene/SaveSelectScene.js';
 import { SaveCreateScene } from '../scene/SaveCreateScene.js';

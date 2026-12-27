@@ -191,7 +191,7 @@ export const DUNGEON = {
           spell_attack: 15,
           hp: 150,
           armor: 25,
-          mana: 50,
+          mana: 25,
           military_order: 3,
         },
         special_ability: {

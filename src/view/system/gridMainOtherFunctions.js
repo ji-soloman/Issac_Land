@@ -1,4 +1,4 @@
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { game } from '../../system/function.js';
 import { MAPS } from '../../data/map/EWland/map.js';

@@ -1,4 +1,4 @@
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { saveSystem } from '../../system/saveSystem.js';
 import { game } from '../../system/function.js';
 import { MILITARY } from '../../data/military.js';
@@ -9,6 +9,8 @@ import { AcademyViewer, countAcademyDistricts } from './academyView.js';
 import { MAPS } from '../../data/map/EWland/map.js';
 import { SimBattleSelector } from './simBattleSelector.js';
 import { DungeonListView } from './dungeonListView.js';
+import { CarthageShopView } from './carthageShopView.js';
+import { ForgeView, hasForgeUnlocked } from './forgeView.js';
 import { ERA } from '../../data/era.js';
 
 // "技能图鉴""学派"菜单项：运行时补进 MILITARY 注册表，而不是直接改 data/military.js——
@@ -49,6 +51,22 @@ if (!MILITARY.dungeon) {
       return cur >= need;
     },
     lockHint: `进入【${ERA[DUNGEON_UNLOCK_ERA]?.name ?? '小亚细亚之战'}】后解锁`,
+  };
+}
+
+// "迦太基商会"菜单项：紧跟在"副本"后面。用财富直接购买动物 / 农作物 / 矿物 / 晶石类材料，
+// 当场扣财富、当场到账（不占行动条），商品和价格见 data/carthage_shop.js。没有解锁条件。
+if (!MILITARY.carthage_guild) {
+  MILITARY.carthage_guild = { name: '迦太基商会' };
+}
+
+// "打造"菜单项：紧跟在"迦太基商会"后面。按配方用资源 + 材料打造魔法石，立即完成（不占行动条），
+// 配方见 data/forge_recipe.js。解锁条件：任意格点有已建成的【熔炉】（GM 不受限制）。
+if (!MILITARY.forge) {
+  MILITARY.forge = {
+    name: '打造',
+    filter: ({ saveData }) => hasForgeUnlocked(saveData),
+    lockHint: '建成【熔炉】后解锁',
   };
 }
 
@@ -365,6 +383,18 @@ export class MilitarySystem {
     // 玩家选好关卡后再进入该关卡固定boss阵容对应的 DungeonSelector（选兵出战面板）
     else if (actionId === 'dungeon') {
       new DungeonListView(this.scene, this.saveData);
+      return;
+    }
+
+    // 迦太基商会：覆盖在军事界面上，关闭后回到军事界面
+    else if (actionId === 'carthage_guild') {
+      new CarthageShopView(this.scene, this.saveData);
+      return;
+    }
+
+    // 打造：覆盖在军事界面上，关闭后回到军事界面
+    else if (actionId === 'forge') {
+      new ForgeView(this.scene, this.saveData);
       return;
     }
 

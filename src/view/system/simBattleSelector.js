@@ -1,6 +1,7 @@
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { BattleSystem } from './battleSystem.js';
+import { TroopTooltip } from './dungeonSelector.js';
 
 const DEPTH = 1800;
 const BG_COLOR    = 0x0d0d1a;
@@ -28,6 +29,7 @@ export class SimBattleSelector {
     this.scene    = scene;
     this.saveData = saveData;
     this.selected = new Set(); // 选中的 soldierId 集合
+    this.troopTip = new TroopTooltip(scene, DEPTH + 50); // 鼠标放在兵组上时显示属性 / 技能（和副本选兵共用）
 
     this._build();
   }
@@ -123,7 +125,7 @@ export class SimBattleSelector {
       container.add(this.scene.add.text(0, 0, '行动中', {
         fontSize: '13px', color: '#666666', padding: { top: 4 },
       }).setOrigin(0.5));
-      cardBg.disableInteractive();
+      cardBg.removeInteractive().setInteractive(); // 不能选（普通光标），但仍然可以悬浮查看属性
     } else {
       cardBg.on('pointerover', () => {
         if (!this.selected.has(soldierId)) cardBg.setStrokeStyle(2, 0xffd700, 1);
@@ -133,6 +135,10 @@ export class SimBattleSelector {
       });
       cardBg.on('pointerdown', () => this._toggleSelect(soldierId, cardBg));
     }
+    // 悬浮浮窗：属性 + 技能
+    cardBg.on('pointerover', (ptr) => this.troopTip.show(soldier, ptr));
+    cardBg.on('pointermove', (ptr) => this.troopTip.move(ptr));
+    cardBg.on('pointerout', () => this.troopTip.hide());
 
     this.root.add(container);
     this._cardMap.set(soldierId, { cardBg });
@@ -225,6 +231,7 @@ export class SimBattleSelector {
   }
 
   destroy() {
+    this.troopTip?.hide();
     this.root?.destroy(true);
     this.overlay?.destroy();
   }

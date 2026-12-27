@@ -1,5 +1,6 @@
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
-import { MILITARY_UNIT } from '../../data/military_unit.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
+import { MILITARY_UNIT, getFinalStat } from '../../data/military_unit.js';
+import { MILITARY_SKILL } from '../../data/military_skill.js';
 import { DUNGEON } from '../../data/dungeon.js';
 import { ITEM } from '../../data/item.js';
 import { BattleSystem } from './battleSystem.js';
@@ -115,6 +116,127 @@ function grantDungeonReward(saveData, id) {
   return parts.length > 0 ? `获得奖励：${parts.join('、')}` : '';
 }
 
+// ─────────────────────────────────────────────
+// 选兵界面的兵组浮窗：鼠标放在兵组卡片上时显示兵组的属性和技能
+// （副本选兵 DungeonSelector、模拟战斗选兵 SimBattleSelector 共用）
+// 属性 / 技能的取法和 battleSystem.js 的 _createTroopInstance 一致：
+//   自带 stats 的兵组只用自己的数值，没带 stats 的用兵种模板的基础属性；
+//   技能 = 兵种模板的 special_ability + 兵组自己的 ability
+// ─────────────────────────────────────────────
+
+/** 浮窗里显示的属性（按顺序两列排）；进阶属性（三元 / 元素 / 酸毒）为 0 时不显示 */
+const TIP_STATS = [
+  ['hp', '生命'], ['armor', '护甲'],
+  ['physical_attack', '物理攻击'], ['spell_attack', '魔法攻击'],
+  ['physical_defense', '物理防御'], ['magic_defense', '魔法防御'],
+  ['mana', '魔力'], ['military_order', '行动顺位'],
+];
+const TIP_ADV_STATS = [
+  ['trinity_attack', '三元攻击'], ['trinity_resist', '三元抗性'],
+  ['element_attack', '元素攻击'], ['element_resist', '元素抗性'],
+  ['acid_attack', '酸毒攻击'], ['acid_resist', '酸毒抗性'],
+];
+const TIP_TYPE_NAME = {
+  scout: '斥候类', fighting: '格斗类', ranged: '远程类', boat: '船只', cavalry: '骑兵类',
+  infantry: '步兵类', beast: '野兽类', special_type: '特殊类', summon: '召唤物',
+};
+const TIP_QUALITY_NAME = { normal: '普通', good: '优秀', rare: '稀有', epic: '史诗', legend: '传说' };
+
+export class TroopTooltip {
+  constructor(scene, depth) {
+    this.scene = scene;
+    this.depth = depth;
+    this.tip = null;
+  }
+
+  show(soldier, ptr) {
+    this.hide();
+    const scene = this.scene;
+    const tmpl = MILITARY_UNIT[soldier?.name] ?? {};
+    const ownStats = soldier?.stats && Object.keys(soldier.stats).length > 0;
+    const stats = ownStats ? soldier.stats : (tmpl.basic_stats ?? {});
+    const ability = { ...(tmpl.special_ability ?? {}), ...(soldier?.ability ?? {}) };
+    const skills = Object.keys(ability).filter(k => ability[k]);
+
+    const W = 320, pad = 12;
+    const tip = scene.add.container(0, 0).setDepth(this.depth);
+    const bg = scene.add.rectangle(0, 0, W, 10, 0x111122, 0.96).setOrigin(0, 0).setStrokeStyle(1, 0xb8963e, 1);
+    tip.add(bg);
+
+    let ty = pad;
+    const addText = (x, text, style) => {
+      const t = scene.add.text(x, ty, text, {
+        padding: { top: 2 }, wordWrap: { width: W - pad - x, useAdvancedWrap: true }, lineSpacing: 3, ...style,
+      }).setOrigin(0, 0);
+      tip.add(t);
+      return t;
+    };
+
+    // 标题：名称 Lv.x，下面一行兵种类型 / 品质
+    const title = addText(pad, `${tmpl.name ?? soldier?.name ?? '兵组'}  Lv.${soldier?.level ?? 1}`,
+      { fontSize: '16px', color: '#ffcc44', fontStyle: 'bold' });
+    ty += title.height + 2;
+    const sub = [TIP_TYPE_NAME[soldier?.type ?? tmpl.type], TIP_QUALITY_NAME[soldier?.quality ?? tmpl.quality]].filter(Boolean).join(' · ');
+    if (sub) { const t = addText(pad, sub, { fontSize: '12px', color: '#9a9a9a' }); ty += t.height + 4; }
+
+    // 属性：两列
+    const list = [...TIP_STATS, ...TIP_ADV_STATS.filter(([k]) => getFinalStat(stats, k) > 0)];
+    const colW = (W - pad * 2) / 2;
+    for (let i = 0; i < list.length; i += 2) {
+      let rowH = 0;
+      [list[i], list[i + 1]].forEach((it, j) => {
+        if (!it) return;
+        const t = scene.add.text(pad + j * colW, ty, `${it[1]}  ${getFinalStat(stats, it[0])}`, {
+          fontSize: '13px', color: '#e8e2d0', padding: { top: 2 },
+        }).setOrigin(0, 0);
+        tip.add(t);
+        rowH = Math.max(rowH, t.height);
+      });
+      ty += rowH + 2;
+    }
+
+    // 技能：名称（被动标注）+ 描述
+    ty += 6;
+    const head = addText(pad, `技能（${skills.length}）`, { fontSize: '14px', color: '#e6c77a', fontStyle: 'bold' });
+    ty += head.height + 3;
+    if (skills.length === 0) {
+      const t = addText(pad, '（没有技能）', { fontSize: '12px', color: '#9a9a9a' });
+      ty += t.height + 2;
+    }
+    for (const k of skills) {
+      const def = MILITARY_SKILL[k];
+      const passive = def?.type === 'passive' ? '［被动］' : '';
+      const cost = def?.cost?.mana ? `（魔力${def.cost.mana}）` : '';
+      const n = addText(pad, `${def?.name ?? k}${passive}${cost}`, { fontSize: '13px', color: '#ffffff', fontStyle: 'bold' });
+      ty += n.height + 1;
+      if (def?.des) {
+        const d = addText(pad + 10, def.des, { fontSize: '12px', color: '#bbbbbb' });
+        ty += d.height + 4;
+      }
+    }
+
+    const H = ty + pad - 4;
+    bg.setSize(W, H);
+    tip._w = W; tip._h = H;
+    this.tip = tip;
+    this.move(ptr);
+  }
+
+  move(ptr) {
+    const tip = this.tip;
+    if (!tip || !ptr) return;
+    const { width, height } = this.scene.scale;
+    let tx = ptr.x + 18, ty = ptr.y + 18;
+    if (tx + tip._w > width - 8) tx = ptr.x - 18 - tip._w;
+    if (ty + tip._h > height - 8) ty = height - 8 - tip._h;
+    tip.setPosition(Math.max(8, tx), Math.max(8, ty));
+  }
+
+  hide() {
+    if (this.tip) { this.tip.destroy(true); this.tip = null; }
+  }
+}
+
 const DEPTH = 1800;
 const BG_COLOR    = 0x0d0d1a;
 const THEME_COLOR = 0xb8963e;
@@ -138,6 +260,7 @@ export class DungeonSelector {
     this.dungeonId = String(dungeonId);
     this.dungeonData = DUNGEON[this.dungeonId];
     this.selected = new Set(); // 选中的 soldierId 集合
+    this.troopTip = new TroopTooltip(scene, DEPTH + 50); // 鼠标放在兵组上时显示属性 / 技能
 
     if (!this.dungeonData) {
       console.error(`DungeonSelector: 找不到副本数据 DUNGEON['${this.dungeonId}']`);
@@ -241,7 +364,7 @@ export class DungeonSelector {
       container.add(this.scene.add.text(0, 0, '行动中', {
         fontSize: '13px', color: '#666666', padding: { top: 4 },
       }).setOrigin(0.5));
-      cardBg.disableInteractive();
+      cardBg.removeInteractive().setInteractive(); // 不能选（普通光标），但仍然可以悬浮查看属性
     } else {
       cardBg.on('pointerover', () => {
         if (!this.selected.has(soldierId)) cardBg.setStrokeStyle(2, 0xffd700, 1);
@@ -251,6 +374,10 @@ export class DungeonSelector {
       });
       cardBg.on('pointerdown', () => this._toggleSelect(soldierId, cardBg));
     }
+    // 悬浮浮窗：属性 + 技能
+    cardBg.on('pointerover', (ptr) => this.troopTip.show(soldier, ptr));
+    cardBg.on('pointermove', (ptr) => this.troopTip.move(ptr));
+    cardBg.on('pointerout', () => this.troopTip.hide());
 
     this.root.add(container);
     this._cardMap.set(soldierId, { cardBg });
@@ -411,6 +538,7 @@ export class DungeonSelector {
   }
 
   destroy() {
+    this.troopTip?.hide();
     this.root?.destroy(true);
     this.overlay?.destroy();
   }

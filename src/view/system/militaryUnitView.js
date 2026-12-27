@@ -1,7 +1,7 @@
 /**
  * 兵力/图鉴查看界面
  */
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { saveSystem } from '../../system/saveSystem.js';
 import { MILITARY } from '../../data/military.js';
 import { MILITARY_UNIT, getFinalStat, ADVANCED_STAT } from '../../data/military_unit.js';

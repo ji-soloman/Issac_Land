@@ -42,7 +42,7 @@
  * AcademySkillProgressViewer（本文件末尾）——横向可滚动地展示从 1 级到配置表最高
  * 等级的完整技能线，一级一列，列间用箭头连接。
  */
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { saveSystem } from '../../system/saveSystem.js';
 import { game } from '../../system/function.js';
 import { military } from '../../system/military.js';

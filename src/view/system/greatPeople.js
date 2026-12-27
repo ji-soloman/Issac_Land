@@ -1,4 +1,4 @@
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { GREAT_PEOPLE } from '../../data/great_people.js';
 import { GREAT_PEOPLE_MAP } from '../../data/great_people_map.js';
 

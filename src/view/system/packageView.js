@@ -1,4 +1,4 @@
-import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.esm.js';
+import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { ITEM, ITEM_ORDER, ITEM_CATEGORY, getItemPropertyLines } from '../../data/item.js';
 import { game } from '../../system/function.js';
 import { get } from '../../system/i18n.js';
