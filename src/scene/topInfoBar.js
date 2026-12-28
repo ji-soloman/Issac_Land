@@ -2,6 +2,7 @@ import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.
 import { get } from '../system/i18n.js';
 import { game } from '../system/function.js';
 import { ERA, getNextEraMissions } from '../data/era.js';
+import { getActiveEvents } from '../data/event.js';
 
 import { Settings } from '../view/settings.js';
 
@@ -306,6 +307,65 @@ export class TopInfoBar {
     }
     this.missionScroll = 0;
     this.renderMissionRows();
+    this.refreshEventPanel();
+  }
+
+  // ================== 事件面板 ==================
+  // 时代任务面板正下方，宽度相同：显示正在进行的事件（data/event.js 的 EVENT，isActive 为 true 的），
+  // 每个事件显示名字、说明、状态行；没有进行中的事件时不显示。
+  // 回合结算时随任务面板一起刷新；迎击蛮族、GM 触发事件之后也会刷新。
+  refreshEventPanel() {
+    const saveData = this.scene.saveData;
+    if (!saveData || !this.missionLayout) return;
+    this.eventObjs?.forEach(o => o.destroy());
+    this.eventObjs = [];
+
+    const neighborsFn = (id) => this.scene.mapView?.getGridNeighbors(id) ?? [];
+    const events = getActiveEvents(saveData, neighborsFn);
+    if (events.length === 0) return;
+
+    const { W, H, x0, y0 } = this.missionLayout;
+    const top = y0 + H + 6;
+    const PAD = 10, LINE_H = 17;
+    const maxW = W - PAD * 2;
+    const style = { fontSize: '13px', fontFamily: 'Arial', padding: { top: 2 } };
+
+    const rows = [];
+    let y = 0;
+    events.forEach((ev, i) => {
+      if (i > 0) y += 8; // 事件之间空一点
+      rows.push({ text: ev.name, y, color: '#ff8a50', bold: true });
+      y += LINE_H + 2;
+      for (const line of this._wrapMissionText(ev.info, maxW, style)) {
+        rows.push({ text: line, y, color: '#c8c8c8' });
+        y += LINE_H;
+      }
+      if (ev.status.length) y += 4;
+      for (const s of ev.status) {
+        for (const line of this._wrapMissionText(s, maxW, style)) {
+          rows.push({ text: line, y, color: '#ffb74d' });
+          y += LINE_H;
+        }
+      }
+    });
+
+    const HEADER_H = 28;
+    const panelH = HEADER_H + y + 8;
+    const bg = this.scene.add.graphics();
+    bg.fillStyle(0x000000, 0.5);
+    bg.fillRoundedRect(x0, top, W, panelH, 12);
+    // 命中区：挡住面板下面的地图点击
+    const hit = this.scene.add.rectangle(x0, top, W, panelH, 0xffffff, 0).setOrigin(0, 0).setInteractive();
+    const title = this.scene.add.text(x0 + W / 2, top + HEADER_H / 2 + 2, '事件', {
+      fontSize: '14px', color: '#d4af6a', fontFamily: 'Arial', fontStyle: 'bold', padding: { top: 2 },
+    }).setOrigin(0.5, 0.5);
+    this.eventObjs.push(bg, hit, title);
+    for (const r of rows) {
+      this.eventObjs.push(this.scene.add.text(x0 + PAD, top + HEADER_H + r.y, r.text, {
+        ...style, color: r.color, fontStyle: r.bold ? 'bold' : 'normal',
+      }).setOrigin(0, 0));
+    }
+    this.missionContainer.add(this.eventObjs);
   }
 
   scrollMission(step) {

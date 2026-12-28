@@ -258,7 +258,10 @@ export class DungeonSelector {
     this.scene    = scene;
     this.saveData = saveData;
     this.dungeonId = String(dungeonId);
-    this.dungeonData = DUNGEON[this.dungeonId];
+    // opts.dungeonData：不走 DUNGEON 表的战斗（如【野蛮人入侵】的迎击蛮族），直接给关卡格式的数据；
+    // 配合 opts.title / getBlockReason / actionKey / actionParams / closeConfirm / onBattleEnd 复用这套选兵 + 开战流程
+    this.opts = opts ?? {};
+    this.dungeonData = this.opts.dungeonData ?? DUNGEON[this.dungeonId];
     this.selected = new Set(); // 选中的 soldierId 集合
     this.troopTip = new TroopTooltip(scene, DEPTH + 50); // 鼠标放在兵组上时显示属性 / 技能
 
@@ -280,7 +283,7 @@ export class DungeonSelector {
     const bg = this.scene.add.rectangle(width / 2, height / 2, width, height, BG_COLOR, 0.97);
     this.root.add(bg);
 
-    this.root.add(this.scene.add.text(width / 2, 34 + TOP_BAR_H, `副本 · ${this.dungeonData.name} · 选择出战兵组`, {
+    this.root.add(this.scene.add.text(width / 2, 34 + TOP_BAR_H, this.opts.title ?? `副本 · ${this.dungeonData.name} · 选择出战兵组`, {
       fontSize: '24px', color: '#f0e6cc', fontStyle: 'bold', fontFamily: 'serif', padding: { top: 4 },
     }).setOrigin(0.5));
 
@@ -357,11 +360,13 @@ export class DungeonSelector {
       fontSize: '12px', color: '#b8963e', padding: { top: 4 },
     }).setOrigin(0.5));
 
-    // 若兵组已在行动中（currentStatus 非空），不可选
-    const disabled = !!soldier.currentStatus;
+    // 若兵组已在行动中（currentStatus 非空）或已阵亡（被野蛮人击败，见 gridPanel 迎击蛮族），不可选；
+    // opts.disabledLabel(soldier) 可以再加别的不可选条件（返回卡片上显示的文字，例如迎击蛮族时移民星舟显示"行驶中"）
+    const extraLabel = !soldier.dead && !soldier.currentStatus ? this.opts.disabledLabel?.(soldier) : null;
+    const disabled = !!soldier.currentStatus || !!soldier.dead || !!extraLabel;
     if (disabled) {
       cardBg.setFillStyle(0x111111, 0.9);
-      container.add(this.scene.add.text(0, 0, '行动中', {
+      container.add(this.scene.add.text(0, 0, soldier.dead ? '阵亡' : (extraLabel || '行动中'), {
         fontSize: '13px', color: '#666666', padding: { top: 4 },
       }).setOrigin(0.5));
       cardBg.removeInteractive().setInteractive(); // 不能选（普通光标），但仍然可以悬浮查看属性
@@ -480,15 +485,26 @@ export class DungeonSelector {
 
   _startBattle() {
     // 先占用一次军事行动（同时校验本回合挑战次数/行动条上限），占用失败不开战
-    const blockReason = getDungeonChallengeBlockReason(this.saveData);
+    const opts = this.opts;
+    const blockReason = opts.getBlockReason ? opts.getBlockReason(this.saveData) : getDungeonChallengeBlockReason(this.saveData);
     if (blockReason) {
       game.showTips(this.scene, blockReason);
       return;
     }
-    const actionKey = `dungeon_${this.dungeonId}_${Date.now()}`;
-    const added = game.addAction('military', actionKey, { dungeonId: this.dungeonId });
+    const actionKey = opts.actionKey ?? `dungeon_${this.dungeonId}_${Date.now()}`;
+    const actionType = opts.actionType ?? 'military'; // 占用哪种行动（迎击蛮族用 others）
+    let added;
+    if (opts.noActionLimit) {
+      // 不受行动条上限限制（迎击蛮族：其他行动永远不会满），直接记进行动列表
+      this.saveData.actionList ??= {};
+      (this.saveData.actionList[actionType] ??= {})[actionKey] = opts.actionParams ?? {};
+      saveSystem.save();
+      added = true;
+    } else {
+      added = game.addAction(actionType, actionKey, opts.actionParams ?? { dungeonId: this.dungeonId });
+    }
     if (!added) {
-      game.showTips(this.scene, '军事行动数量超过上限');
+      game.showTips(this.scene, actionType === 'others' ? '其他行动数量超过上限' : '军事行动数量超过上限');
       return;
     }
 
@@ -518,14 +534,20 @@ export class DungeonSelector {
       attackers: bossIsAttacker ? [bossPerson] : [playerPerson],
       defenders: bossIsAttacker ? [playerPerson] : [bossPerson],
       // 副本模式：点击右上角关闭时需要二级确认（战斗已分出胜负后关闭不再提示）
-      closeConfirm: '离开战斗会消耗次数且失去奖励，是否继续？',
+      closeConfirm: opts.closeConfirm ?? '离开战斗会消耗次数且失去奖励，是否继续？',
       // 战斗结束（结算面板关闭）或确认离开战斗后，回到副本选关界面而不是直接回到军事行动界面
       onExit,
       // 战斗分出胜负的瞬间：记录结果到行动列表条目；玩家胜利则该关通关次数+1（首次通关即解锁下一关），
       // 并直接发放通关奖励。返回的奖励文字会显示在结算面板上。
-      onEnd: ({ playerWon }) => {
-        const entry = saveData.actionList?.military?.[actionKey];
+      onEnd: ({ battle, playerWon }) => {
+        const entry = saveData.actionList?.[actionType]?.[actionKey];
         if (entry) entry.result = playerWon ? 'win' : 'lose';
+        // 非副本战斗：结果交给调用方处理（返回的文字显示在结算面板上）
+        if (opts.onBattleEnd) {
+          const text = opts.onBattleEnd({ battle, playerWon, actionKey });
+          saveSystem.save();
+          return text ?? '';
+        }
         let rewardText = '';
         if (playerWon) {
           markDungeonCleared(saveData, dungeonId);

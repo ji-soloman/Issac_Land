@@ -52,6 +52,7 @@ import { MILITARY_SKILL } from '../../data/military_skill.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { applyRaceCostModsDetailed } from '../../data/race.js';
 import { ERA } from '../../data/era.js';
+import { isCityFallen } from '../../system/barbarian.js';
 
 // ── 兵组"携带技能 / 已学习技能"扩展 ──────────────────────────────────────
 // 兵组存档（saveData.military[soldierId]）原本只有 ability（当前携带、会在战斗里
@@ -264,7 +265,9 @@ function buildActionButton(scene, container, x, y, btnWidth, btnHeight, label, e
 export function countAcademyDistricts(saveGrids) {
   if (!saveGrids) return 0;
   let count = 0;
-  for (const gn of Object.values(saveGrids)) {
+  for (const [gid, gn] of Object.entries(saveGrids)) {
+    // 沦陷城池里的学院区不算（必须是未沦陷主城里的学院）
+    if (isCityFallen(saveGrids, gid)) continue;
     const regionKey = gn?.region;
     if (regionKey && REGION?.[regionKey]?.category?.academy === true) count++;
   }
@@ -1538,7 +1541,7 @@ export class AcademySkillProgressViewer {
     const skill = MILITARY_SKILL[skillKey];
     const prereqLevel = getSkillPrereqLevel(skillKey); // 前置等级（跳过没有技能的空等级）
     const candidates = Object.entries(this.saveData.military ?? {})
-      .filter(([, soldier]) => !military.hasLearnedSkill(soldier, skillKey));
+      .filter(([, soldier]) => !soldier.dead && !military.hasLearnedSkill(soldier, skillKey)); // 阵亡的兵组不能再学技能
 
     const modalW = 420, modalH = 460;
     const { overlayDom, modalDom, overlay, modal } = this._createDomOverlay(modalW, modalH);

@@ -3,6 +3,7 @@ import { saveSystem } from '../system/saveSystem.js';
 import { REGION } from '../data/region.js';
 import { BUILDING } from '../data/building.js';
 import { RACES, applyRaceCostMods, getRaceRegionIncome, getRaceBuildingIncome } from '../data/race.js';
+import { isGridSuppressed, isCityFallen } from './barbarian.js';
 
 // ═══════════════════════════════════════════════════
 // 驻扎人口
@@ -114,6 +115,8 @@ export const game = {
       const cfg = g?.region ? REGION[g.region] : null;
       // 驻扎消耗付不起的区域：只保留永久类效果（住房 / 槽位 / 兵种人口上限），其余增益本回合失效
       if (!isPermanentNormalKey(key) && !this.isGarrisonActive(saveData, gid, 'region')) continue;
+      // 野蛮人所在 / 所属主城已沦陷的格子：同样只保留永久类效果（见 system/barbarian.js）
+      if (!isPermanentNormalKey(key) && isGridSuppressed(saveData, gid)) continue;
       const v = cfg?.effect?.normal?.[key];
       const n = typeof v === 'function' ? v({ grid: g }) : v;
       if (typeof n === 'number' && !Number.isNaN(n) && n !== 0) {
@@ -247,6 +250,8 @@ export const game = {
 
   /** 城池空闲人口 = 总人口 − 被锁定的驻扎人口（训练士兵等只能用空闲人口；人头税也只按空闲人口算） */
   getCityFreePopulation(saveData, gridId, opts = {}) {
+    // 沦陷的城池：人口全部不可用（不能练兵等），直到夺回主城
+    if (isCityFallen(saveData?.map?.grids, gridId)) return 0;
     const locked = this.getGarrisonLocked(saveData, gridId, opts).total;
     return Math.max(0, this.getCityPopulation(saveData, gridId) - locked);
   },
@@ -332,6 +337,7 @@ export const game = {
       parts.push({ source: cfg.name, cost });
     };
     for (const [gid, g] of Object.entries(saveData?.map?.grids ?? {})) {
+      if (isCityFallen(saveData.map.grids, gid)) continue; // 沦陷城池不结算驻扎
       if (g.region && REGION[g.region]) add(gid, 'region', g.region, REGION[g.region]);
       for (const [bKey, built] of Object.entries(g.buildings ?? {})) {
         if (built && BUILDING[bKey]) add(gid, 'building', bKey, BUILDING[bKey]);
@@ -440,6 +446,7 @@ export const game = {
     };
 
     for (const [gid, g] of Object.entries(saveData?.map?.grids ?? {})) {
+      if (isCityFallen(saveData.map.grids, gid)) continue; // 沦陷城池不结算驻扎（收益本来就归 0）
       if (g.region && REGION[g.region]) pay(gid, 'region', g.region, REGION[g.region]);
       for (const [bKey, built] of Object.entries(g.buildings ?? {})) {
         if (built && BUILDING[bKey]) pay(gid, 'building', bKey, BUILDING[bKey]);
@@ -461,6 +468,8 @@ export const game = {
   getTaxablePopulation(saveData, gridId, opts = { pending: false }) {
     const grid = saveData?.map?.grids?.[gridId];
     if (!grid?.population) return 0;
+    // 沦陷的城池：人口不交税也不消耗（不会死），直到夺回主城
+    if (isCityFallen(saveData.map.grids, gridId)) return 0;
     const locked = grid.isMain ? this.getGarrisonLocked(saveData, gridId, opts).total : 0;
     return Math.max(0, grid.population - locked);
   },
@@ -539,6 +548,8 @@ export const game = {
       const region = grid.region;
       if (!region) continue;
       if (!this.isGarrisonActive(saveData, gridKey, 'region')) continue;
+      // 野蛮人所在 / 所属主城已沦陷的格子：收益归 0
+      if (isGridSuppressed(saveData, gridKey)) continue;
       // 种族给这个区域的额外产出（race.js 的 region_income，如复苏古人 · 灵宗：灵田、灵脉魔石 +1）
       const raceBonus = getRaceRegionIncome(saveData?.race, saveData?.subRace, region).income;
       for (const [res, value] of Object.entries(raceBonus)) {
@@ -556,6 +567,7 @@ export const game = {
 
     // 建筑收入：已建成的建筑（grid.buildings = { [key]: true }）；建造中的不产出
     for (const [gridKey, grid] of Object.entries(grids)) {
+      if (isGridSuppressed(saveData, gridKey)) continue; // 野蛮人所在 / 沦陷城池：建筑收益归 0
       for (const [buildingKey, built] of Object.entries(grid.buildings ?? {})) {
         if (!built) continue;
         if (!this.isGarrisonActive(saveData, gridKey, 'building', buildingKey)) continue;
@@ -588,6 +600,7 @@ export const game = {
     // 还没结算过人口消耗的老存档（没有 population_tax 记录）按空闲人口全额计算。
     const popTax = saveData?.population_tax;
     for (const gridKey of Object.keys(grids)) {
+      if (isGridSuppressed(saveData, gridKey)) continue; // 野蛮人站在主城上：本回合人头税归 0
       const free = this.getTaxablePopulation(saveData, gridKey);
       if (free <= 0) continue;
       const paid = popTax ? Math.max(0, Number(popTax[gridKey]) || 0) : free;

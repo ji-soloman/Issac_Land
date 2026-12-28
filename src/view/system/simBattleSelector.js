@@ -119,11 +119,11 @@ export class SimBattleSelector {
       fontSize: '12px', color: '#b8963e', padding: { top: 4 },
     }).setOrigin(0.5));
 
-    // 若兵组已在行动中（currentStatus 非空），不可选
-    const disabled = !!soldier.currentStatus;
+    // 若兵组已在行动中（currentStatus 非空）或已阵亡（被野蛮人击败），不可选
+    const disabled = !!soldier.currentStatus || !!soldier.dead;
     if (disabled) {
       cardBg.setFillStyle(0x111111, 0.9);
-      container.add(this.scene.add.text(0, 0, '行动中', {
+      container.add(this.scene.add.text(0, 0, soldier.dead ? '阵亡' : '行动中', {
         fontSize: '13px', color: '#666666', padding: { top: 4 },
       }).setOrigin(0.5));
       cardBg.removeInteractive().setInteractive(); // 不能选（普通光标），但仍然可以悬浮查看属性

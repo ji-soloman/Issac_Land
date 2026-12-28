@@ -200,7 +200,8 @@ export class MilitaryUnitViewer {
           level: soldier.level ?? 1,   // 士兵等级，默认1
           fromArmy: true,              // 区分兵力表和图鉴
         };
-        this.createSoldierCard(unitKey, displayData, x, y, id);
+        // 阵亡的兵组（被野蛮人击败）：和训练中的一样半透明、不能点开，等级处显示"阵亡"
+        this.createSoldierCard(unitKey, displayData, x, y, id, soldier.dead ? { dead: true } : {});
       }
     });
 
@@ -271,6 +272,8 @@ export class MilitaryUnitViewer {
     const { cardWidth, cardHeight } = this.config;
     // 训练中的兵组（见 showMyArmy）：等级处改成"剩余X回合"，整张卡半透明，不能点开详情
     const training = opts.trainingRound != null;
+    const dead = !!opts.dead;
+    const locked = training || dead; // 训练中 / 阵亡：半透明，不能点开详情
     const container = this.scene.add.container(x, y);
 
     // 1. 卡片背景与边框
@@ -301,9 +304,9 @@ export class MilitaryUnitViewer {
     }).setOrigin(0.5);
 
     // 名字右边显示当前等级（Lv.X，金色小字）；名字 + 等级作为一组整体居中
-    const lvText = this.scene.add.text(0, nameY, training ? `剩余${opts.trainingRound}回合` : `Lv.${soldier.level ?? 1}`, {
+    const lvText = this.scene.add.text(0, nameY, training ? `剩余${opts.trainingRound}回合` : dead ? '阵亡' : `Lv.${soldier.level ?? 1}`, {
       fontSize: '13px',
-      color: '#ffd700',
+      color: dead ? '#ff6b6b' : '#ffd700',
       fontStyle: 'bold',
       padding: { top: 4 },
     }).setOrigin(0, 0.5);
@@ -330,10 +333,10 @@ export class MilitaryUnitViewer {
     container.add([bg, border, imageObj, nameBg, nameText, lvText]);
 
     // 训练中的兵组：整张卡半透明；鼠标悬浮效果和普通兵组一样，但不能点开详情（普通光标）
-    if (training) container.setAlpha(0.55);
+    if (locked) container.setAlpha(0.55);
 
     // 5. 交互：点击打开详情页
-    bg.setInteractive({ useHandCursor: !training });
+    bg.setInteractive({ useHandCursor: !locked });
 
     bg.on('pointerover', () => {
       border.setStrokeStyle(2, 0xffff00);
@@ -344,7 +347,7 @@ export class MilitaryUnitViewer {
       container.setScale(1);
     });
     bg.on('pointerdown', () => {
-      if (training) return;
+      if (locked) return;
       UnitDetailPage.openWithLoader(this.scene, this.saveData, key, soldier);
     });
 

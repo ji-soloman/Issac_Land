@@ -568,6 +568,11 @@ export class ActionListSystem {
     if (actionData?.type === 'explore_continue') {
       markedIntro = `{{${this._soldierName(actionData.soldier)}}}继续向远方行驶`;
     }
+    // 迎击蛮族（gridPanel.js 里加入的"其他行动"，type: 'barbarian_fight'，actionData: { groupId, gridId, result? }）
+    else if (actionData?.type === 'barbarian_fight') {
+      const resultText = actionData.result === 'win' ? '（胜利）' : actionData.result === 'lose' ? '（失败）' : '（未分胜负）';
+      markedIntro = `迎击{{蛮族}}${resultText}`;
+    }
 
     // UI 背景绘制
     const itemBg = this.scene.add.rectangle(x, y + height / 2, width, height, 0x3a3a3a, 0.8);

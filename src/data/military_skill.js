@@ -161,7 +161,7 @@ export const MILITARY_SKILL = {
         physical: Math.round((player.stats?.physical_attack ?? 0) * 3),
         magic: 0,
       };
-      player.dealDamage(target, components);
+      player.dealDamage(target, components, { attack: true });
       return components;
     },
   },
@@ -209,7 +209,7 @@ export const MILITARY_SKILL = {
       // 作为同一击结算、无视护甲（三元 / 元素 / 酸毒属于进阶伤害，仍然要先扣护甲）
       const mainDmg = attackDmg(player);
       mainDmg.magic += Math.round(magicAtk * 4);
-      const mainResult = player.dealDamage(target, mainDmg, { ignoreArmor: true });
+      const mainResult = player.dealDamage(target, mainDmg, { ignoreArmor: true, attack: true });
 
       // 必须先成功命中第一目标，才会触发后续的诅咒和溅射——如果因为任何原因
       // （例如未来出现的闪避、无效攻击等效果）导致这次攻击未命中，后续效果全部中断。
@@ -246,7 +246,7 @@ export const MILITARY_SKILL = {
       const taunting = !!target.hasBuff?.(20); // 先记下攻击时目标是否处于【嘲讽】（buff key = 20）
       const dmg = attackDmg(player);           // 一次攻击（含三元 / 元素 / 酸毒）
       dmg.physical += 5;                       // 结算时物理攻击额外 +5
-      const result = player.dealDamage(target, dmg);
+      const result = player.dealDamage(target, dmg, { attack: true });
       if (result.hit && taunting) {
         // 溅射：目标前后相邻的各 1 个（描述没写数量，按默认 1），魔法伤害 = 这次总伤害的 10%
         const splash = Math.round(result.total * 0.1);
@@ -279,7 +279,7 @@ export const MILITARY_SKILL = {
       dmg.magic = 0;     // 无法造成魔法伤害
       // 判定"自身当前护甲不大于最大体力的一半"用出手时的护甲
       const lowArmor = (player.currentArmor ?? 0) <= (player.maxHp ?? player.stats?.hp ?? 0) / 2;
-      const result = player.dealDamage(target, dmg);
+      const result = player.dealDamage(target, dmg, { attack: true });
       if (result.hit && lowArmor) {
         const gain = Math.round(result.total * 0.1);
         if (gain > 0) player.grantArmor(player, gain);
@@ -349,7 +349,7 @@ export const MILITARY_SKILL = {
       const path = alive.slice(0, alive.indexOf(target));  // 路径上穿过的目标（目标前面的）
 
       const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
-      const result = player.dealDamage(target, dmg);
+      const result = player.dealDamage(target, dmg, { attack: true });
       if (result.hit && path.length > 0) {
         // 穿透：这次实际造成的物理伤害的 1/2，且不超过自身物理攻击的 2 倍
         const cap = Math.round((player.stats?.physical_attack ?? 0) * 2);
@@ -519,7 +519,7 @@ export const MILITARY_SKILL = {
       if (!targets || targets.length === 0) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
 
-      targets.forEach(t => player.dealDamage(t, dmg));
+      targets.forEach(t => player.dealDamage(t, dmg, { attack: true }));
 
       const lastTarget = targets[targets.length - 1];
       player.applyBuff(lastTarget, 3, 2);
@@ -602,7 +602,7 @@ export const MILITARY_SKILL = {
 
       const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
       dmg.physical += Math.round(magicAtk * 2);
-      player.dealDamage(target, dmg);
+      player.dealDamage(target, dmg, { attack: true });
       return dmg;
     },
   },
@@ -671,7 +671,7 @@ export const MILITARY_SKILL = {
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player); // 一次攻击；三元 / 元素 / 酸毒属于进阶伤害，不能无视护甲
       dmg.physical += 3;
-      player.dealDamage(target, dmg, { ignoreArmor: true });
+      player.dealDamage(target, dmg, { ignoreArmor: true, attack: true });
       return dmg;
     },
   },
@@ -697,7 +697,7 @@ export const MILITARY_SKILL = {
         physical: Math.round((player.stats?.physical_attack ?? 0) * 2),
         magic: 0,
       };
-      player.dealDamage(target, components);
+      player.dealDamage(target, components, { attack: true });
       return components;
     },
   },
@@ -716,7 +716,7 @@ export const MILITARY_SKILL = {
       const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
       dmg.physical += 6;
       dmg.magic += 6;
-      targets.forEach(t => player.dealDamage(t, dmg));
+      targets.forEach(t => player.dealDamage(t, dmg, { attack: true }));
       return dmg;
     },
   },
@@ -793,7 +793,7 @@ export const MILITARY_SKILL = {
       dmg.physical += 15 * weaponLevel(player);
 
       targets.forEach(target => {
-        player.dealDamage(target, dmg);
+        player.dealDamage(target, dmg, { attack: true });
         if ((target.currentHp ?? 0) <= 0) {
           // 骷髅沿用阵亡目标自己的基础六维，而不是骷髅模板的默认数值
           const baseStats = {
@@ -843,7 +843,7 @@ export const MILITARY_SKILL = {
       const target = targets[0];
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
-      player.dealDamage(target, dmg);
+      player.dealDamage(target, dmg, { attack: true });
 
       if (target.isAlive?.()) {
         player.removeBuff(target, 20);
@@ -897,7 +897,7 @@ export const MILITARY_SKILL = {
       if (!target) return { physical: 0, magic: 0 };
       const nearby = player.getNearbyTroops(target);
       const dmg = attackDmg(player);
-      player.dealDamage(target, dmg);
+      player.dealDamage(target, dmg, { attack: true });
       const splash = { physical: 0, magic: 3 * weaponLevel(player) };
       nearby.forEach(t => player.dealDamage(t, splash));
       return dmg;
@@ -971,7 +971,7 @@ export const MILITARY_SKILL = {
       const targets = enemiesByStation(player).slice(0, 3);
       if (targets.length === 0) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
-      targets.forEach(t => player.dealDamage(t, dmg));
+      targets.forEach(t => player.dealDamage(t, dmg, { attack: true }));
       player.log(`${player.displayName}的疾风刃命中了${targets.map(t => t.displayName).join('、')}`);
       return dmg;
     },
@@ -988,7 +988,7 @@ export const MILITARY_SKILL = {
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
       dmg.magic += 2;
-      player.dealDamage(target, dmg);
+      player.dealDamage(target, dmg, { attack: true });
       return dmg;
     },
   },
@@ -1012,7 +1012,7 @@ export const MILITARY_SKILL = {
       const dmg = attackDmg(player);
       if (target) {
         player.log(`${player.displayName}借风攻击了站位最靠后的${target.displayName}`);
-        player.dealDamage(target, dmg);
+        player.dealDamage(target, dmg, { attack: true });
       }
       // 自身 + 己方站位最靠前的存活兵组（可能就是自己）进入2轮凤隐
       const allyFront = (player.owner?.troops ?? []).find(t => t.isAlive?.());
@@ -1037,7 +1037,7 @@ export const MILITARY_SKILL = {
       for (let i = 0; i < 5; i++) {
         const target = pickRandom(player.getEnemies());
         if (!target) break;
-        player.dealDamage(target, dmg);
+        player.dealDamage(target, dmg, { attack: true });
       }
       return dmg;
     },
@@ -1054,7 +1054,7 @@ export const MILITARY_SKILL = {
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
       dmg.magic += Math.round(player.stats?.spell_attack ?? 0);
-      player.dealDamage(target, dmg);
+      player.dealDamage(target, dmg, { attack: true });
       return dmg;
     },
   },
@@ -1119,7 +1119,7 @@ export const MILITARY_SKILL = {
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
       dmg.pure = Math.round((player.stats?.spell_attack ?? 0) * 3);
-      const result = player.dealDamage(target, dmg);
+      const result = player.dealDamage(target, dmg, { attack: true });
       const heal = Math.round((result.total ?? 0) * 0.2);
       const healed = player.healHp(player, heal);
       if (healed > 0) player.log(`${player.displayName}通过血池恢复了${healed}点体力`);
@@ -1208,13 +1208,13 @@ export const MILITARY_SKILL = {
   },
   mutation_nether_lv3_1: {
     name: '遮天蔽日',
-    des: '依次攻击敌方所有存活目标且只造成25%伤害，并在伤害结算时改为令敌方所有被攻击目标均摊此次伤害；每以此法击杀1名目标，回复1点魔力（至多回复2点）。',
+    des: '依次攻击敌方所有存活目标，并在伤害结算时改为令敌方所有被攻击目标均摊此次伤害；每以此法击杀1名目标，回复1点魔力（至多回复2点）。',
     level: 3,
     type: 'initiative',
     cost: { mana: 4 },
     // 敌人越多越高；估计能打死的目标（最多 2 个，每个回 1 点魔力）每个再加 2
     effect(player, { enemies }) {
-      const share = attackTotal(player) * 0.25;
+      const share = attackTotal(player);
       const kills = Math.min(2, enemies.filter(t => canKill(t, share)).length);
       return 3 + enemies.length * 2 + kills * 2;
     },
@@ -1222,19 +1222,19 @@ export const MILITARY_SKILL = {
       auto: true,
     },
     /**
-     * N 个敌方存活目标各被攻击一次（25% 伤害），这 N 次伤害合在一起再平均分给这 N 个目标：
-     * 每个目标承受 (N × 25% 一次攻击) / N = 25% 一次攻击，按一次 dealDamage 结算（各类型四舍五入）。
+     * N 个敌方存活目标各被攻击一次，这 N 次伤害合在一起再平均分给这 N 个目标：
+     * 每个目标承受 (N × 一次攻击) / N = 一次攻击，按一次 dealDamage 结算（各类型四舍五入）。
      * 打死几个回复几点魔力，最多 2 点。
      */
     skill(player) {
       const enemies = enemiesByStation(player);
       if (enemies.length === 0) return { physical: 0, magic: 0 };
       const n = enemies.length;
-      const pool = scaleDmg(attackDmg(player), 0.25 * n);  // N 次 25% 攻击合在一起
+      const pool = scaleDmg(attackDmg(player), n);         // N 次攻击合在一起
       const share = scaleDmg(pool, 1 / n);                  // 均摊到每个目标
       let kills = 0;
       enemies.forEach(t => {
-        player.dealDamage(t, share);
+        player.dealDamage(t, share, { attack: true });
         if (!t.isAlive?.()) kills++;
       });
       const mana = Math.min(2, kills);
@@ -1264,7 +1264,7 @@ export const MILITARY_SKILL = {
       if (!targets || targets.length === 0) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
       let total = 0;
-      targets.forEach(t => { total += player.dealDamage(t, dmg)?.total ?? 0; });
+      targets.forEach(t => { total += player.dealDamage(t, dmg, { attack: true })?.total ?? 0; });
       const heal = Math.round(total * 0.1);
       if (heal > 0) {
         const healed = player.healHp(player, heal);
@@ -1286,7 +1286,7 @@ export const MILITARY_SKILL = {
       const target = targets[0];
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
-      player.dealDamage(target, dmg);
+      player.dealDamage(target, dmg, { attack: true });
       const diff = Math.min(10, Math.abs((player.currentHp ?? 0) - Math.max(0, target.currentHp ?? 0)));
       if (diff > 0) player.grantArmor(player, diff);
       return dmg;
@@ -1304,7 +1304,7 @@ export const MILITARY_SKILL = {
       const target = targets[0];
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
-      player.dealDamage(target, dmg);
+      player.dealDamage(target, dmg, { attack: true });
       const extra = { physical: 6 * armorLevel(player) };
       if (target.isAlive?.()) player.dealDamage(target, extra, { ignoreArmor: true });
       return { physical: dmg.physical + extra.physical, magic: dmg.magic };
@@ -1324,7 +1324,7 @@ export const MILITARY_SKILL = {
       const target = targets[0];
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
-      const result = player.dealDamage(target, dmg);
+      const result = player.dealDamage(target, dmg, { attack: true });
       if (result.hit && target.isAlive?.()) player.applyBuff(target, 5, 2);
       return dmg;
     },
@@ -1354,7 +1354,7 @@ export const MILITARY_SKILL = {
       player.applyBuff(player, 13, 2);
       const nearby = player.getNearbyTroops(target);
       const dmg = { physical: Math.round((player.stats?.physical_attack ?? 0) * 2) };
-      const result = player.dealDamage(target, dmg);
+      const result = player.dealDamage(target, dmg, { attack: true });
       if (result.hit && result.total > 0) {
         nearby.forEach(t => player.dealDamage(t, { physical: result.total }));
       }
@@ -1374,8 +1374,8 @@ export const MILITARY_SKILL = {
       if (!target) return { physical: 0, magic: 0 };
       const dmg = attackDmg(player);
       dmg.physical += Math.round((player.stats?.physical_attack ?? 0) * 3);
-      player.dealDamage(target, dmg);
-      if (target.isAlive?.()) player.dealDamage(target, scaleDmg(attackDmg(player), 1.15));
+      player.dealDamage(target, dmg, { attack: true });
+      if (target.isAlive?.()) player.dealDamage(target, scaleDmg(attackDmg(player), 1.15), { attack: true });
       return dmg;
     },
   },
@@ -1433,7 +1433,7 @@ export const MILITARY_SKILL = {
       player.log(`${player.displayName}施展星河倒卷，与${target.displayName}交换了生命值百分比`);
 
       const dmg = attackDmg(player);
-      if (target.isAlive?.()) player.dealDamage(target, dmg);
+      if (target.isAlive?.()) player.dealDamage(target, dmg, { attack: true });
       return dmg;
     },
   },
@@ -1457,7 +1457,7 @@ export const MILITARY_SKILL = {
       const behind = behindN(target, 2);
       const dmg = attackDmg(player);
       dmg.magic += 4 * (player.getEraLevel?.() ?? 1);
-      player.dealDamage(target, dmg);
+      player.dealDamage(target, dmg, { attack: true });
       const splash = scaleDmg(dmg, 0.25);
       behind.forEach(t => player.dealDamage(t, splash));
       return dmg;

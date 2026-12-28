@@ -4,6 +4,7 @@ import { ITEM, ITEM_ORDER, ITEM_MATERIAL_TYPE, getItemPropertyLines, getItemLeve
 import { game, TOP_BAR_H } from '../../system/function.js';
 import { saveSystem } from '../../system/saveSystem.js';
 import { ERA } from '../../data/era.js';
+import { isCityFallen } from '../../system/barbarian.js';
 
 const DEPTH = 1800;          // 和副本 / 商店界面同一层级（几个界面不会同时打开）
 const BG_COLOR = 0x0d0d1a;
@@ -66,11 +67,11 @@ function forgeLevelLockText(level) {
 // 打造立即完成：扣资源、扣材料，魔法石立即进仓库，不占行动条。
 // ─────────────────────────────────────────────
 
-/** 是否已解锁打造：任意格点有已建成的【熔炉】（建造中的不算）；GM 不受限制 */
+/** 是否已解锁打造：任意未沦陷城池的格点有已建成的【熔炉】（建造中的不算）；GM 不受限制 */
 export function hasForgeUnlocked(saveData) {
   if (saveData?.gm === true) return true;
   const grids = saveData?.map?.grids ?? {};
-  return Object.values(grids).some(g => !!g?.buildings?.furnace);
+  return Object.entries(grids).some(([gid, g]) => !!g?.buildings?.furnace && !isCityFallen(grids, gid));
 }
 
 function owned(saveData, itemId) {

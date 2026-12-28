@@ -175,7 +175,7 @@ export class GridMainOtherFunctions {
   _hasIdleMigrationUnit() {
     const military = this.saveData.military ?? {};
     return Object.values(military).some(soldier => {
-      if (soldier.currentStatus) return false;
+      if (soldier.currentStatus || soldier.dead) return false;
       const template = MILITARY_UNIT[soldier.name];
       return !!template?.special_ability?.migration;
     });
@@ -225,7 +225,7 @@ export class GridMainOtherFunctions {
   /** 闲置的斥候（兵种类型 scout，且没有 currentStatus） */
   _getIdleScouts() {
     return Object.entries(this.saveData.military ?? {}).filter(([, s]) =>
-      !s.currentStatus && MILITARY_UNIT[s.name]?.type === 'scout');
+      !s.currentStatus && !s.dead && MILITARY_UNIT[s.name]?.type === 'scout');
   }
 
   _hasIdleScout() {
@@ -750,7 +750,7 @@ export class GridMainOtherFunctions {
     const { width, height } = this.scene.scale;
     const military = this.saveData.military ?? {};
     const candidates = Object.entries(military).filter(([, s]) => {
-      if (s.currentStatus) return false;
+      if (s.currentStatus || s.dead) return false;
       return !!MILITARY_UNIT[s.name]?.special_ability?.migration;
     });
 

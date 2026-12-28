@@ -11,6 +11,10 @@ import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { saveSystem } from '../../system/saveSystem.js';
 import { GRID_BTN_IMG } from '../../data/gridButtonImages.js';
 import { GarrisonManagePanel } from './gridMainOtherFunctions.js';
+import { DungeonSelector } from './dungeonSelector.js';
+import {
+  BARBARIAN_CONFIG, getBarbarianAt, isCityFallen, hasActiveMainCity, defeatBarbarian,
+} from '../../system/barbarian.js';
 
 const colorMap = {
   living: 0xF2D8A7,
@@ -202,6 +206,18 @@ export class GridPanel {
   createTabs() {
     const isWilderness = !this.gridData?.isMain && !this.gridData?.hasMain;
 
+    // 【野蛮人入侵】野蛮人在这一格：整个面板换成【迎击蛮族】；所属主城已沦陷（且野蛮人不在这一格）：面板锁住
+    if (getBarbarianAt(this.data, this.gridId)) {
+      this.tabButtons = {};
+      this._panelMode = 'barbarian';
+      return;
+    }
+    if (isCityFallen(this.data.map?.grids, this.gridId)) {
+      this.tabButtons = {};
+      this._panelMode = 'fallen';
+      return;
+    }
+
     if (isWilderness) {
       // 野地：不显示 tab，内容在 switchTab 里渲染（此时 contentContainer 已创建）
       this.tabButtons = {};
@@ -248,9 +264,10 @@ export class GridPanel {
   }
 
   // 野地内容区
-  _renderWildernessTab() {
-    this.contentContainer.removeAll(true);
-    let y = this.contentStartY + 20;
+  _renderWildernessTab(startY = null) {
+    // startY：从这个位置接着往下画（野蛮人面板里，迎击按钮下面再接移民星舟的按钮），不清空内容
+    if (startY == null) this.contentContainer.removeAll(true);
+    let y = startY ?? this.contentStartY + 20;
     const centerX = this.panelStartX + this.panelWidth / 2;
     const btnWidth = this.panelWidth * 0.8;
     const btnHeight = 45;
@@ -260,7 +277,7 @@ export class GridPanel {
     const soldierId = gridData?.soldier;
     const soldier = soldierId ? this.data.military?.[soldierId] : null;
     const template = soldier ? MILITARY_UNIT[soldier.name] : null;
-    const hasMigration = !!template?.special_ability?.migration;
+    const hasMigration = !!template?.special_ability?.migration && !soldier?.dead; // 阵亡的星舟不能再动
 
     // 本回合是否已使用继续开拓行动
     const actionKey = `explore_continue_${soldierId}`;
@@ -364,6 +381,153 @@ export class GridPanel {
     }
   }
 
+  // ════════════════════════════════════════════════
+  // 【野蛮人入侵】迎击蛮族 / 沦陷城池（规则见 system/barbarian.js）
+  // ════════════════════════════════════════════════
+
+  /**
+   * 能出战迎击蛮族的兵组：没阵亡、没在执行任务（斥候探索等有 currentStatus），且不是移民星舟（行驶中）。
+   * 迎击占用的"其他行动"没有上限：只要还有这样的兵组，就能一直迎击，直到全部阵亡。
+   */
+  _getBarbarianFighters() {
+    return Object.entries(this.data.military ?? {}).filter(([, s]) =>
+      !s.dead && !s.currentStatus && !MILITARY_UNIT[s.name]?.special_ability?.migration);
+  }
+
+  /** 不能迎击的原因（可以返回 null） */
+  _getBarbarianFightBlockReason() {
+    if (!hasActiveMainCity(this.data)) return '没有未沦陷的主城，无法迎击';
+    if (this._getBarbarianFighters().length === 0) return '没有可以出战的兵组';
+    return null;
+  }
+
+  _renderBarbarianTab() {
+    this.contentContainer.removeAll(true);
+    let y = this.contentStartY + 20;
+    const centerX = this.panelStartX + this.panelWidth / 2;
+    const btnWidth = this.panelWidth * 0.8;
+    const btnHeight = 45;
+    const g = this.data.map.grids[this.gridId];
+    const bar = getBarbarianAt(this.data, this.gridId);
+    if (!bar) return;
+
+    let desc;
+    if (g?.isMain && g.fallen) desc = `【${g.name || '主城'}】已被野蛮人占领\n击败野蛮人即可夺回主城`;
+    else if (g?.isMain) desc = '野蛮人兵临城下！\n回合结束时若没有击败，主城将沦陷';
+    else if (g?.region) desc = '野蛮人入侵了这里！\n本回合没有击败的话，这一格收益归0';
+    else desc = '野蛮人出现在这里！';
+    this.contentContainer.add(this.scene.add.text(centerX, y, desc, {
+      fontSize: '15px', color: '#8b4513', fontStyle: 'bold', align: 'center', padding: { top: 4 },
+      wordWrap: { width: btnWidth },
+    }).setOrigin(0.5, 0));
+    y += 60;
+
+    const reason = this._getBarbarianFightBlockReason();
+    this.createActionButton('迎击蛮族', centerX, y, btnWidth, btnHeight, 0x8b4513, !reason,
+      () => this._startBarbarianFight(bar.id));
+    y += btnHeight + 15;
+    if (reason) {
+      this.contentContainer.add(this.scene.add.text(centerX, y, reason, {
+        fontSize: '13px', color: '#884444', padding: { top: 4 },
+      }).setOrigin(0.5, 0.5));
+      y += 24;
+    }
+
+    // 空地上还停着移民星舟：迎击按钮下面照常显示星舟的按钮
+    if (!g?.isMain && !g?.hasMain) this._renderWildernessTab(y + 15);
+  }
+
+  /** 所属主城已沦陷（野蛮人不在这一格）：夺回主城之前不能操作 */
+  _renderFallenTab() {
+    this.contentContainer.removeAll(true);
+    const centerX = this.panelStartX + this.panelWidth / 2;
+    const grids = this.data.map.grids;
+    const g = grids[this.gridId];
+    const main = g?.isMain ? g : grids[g?.hasMain];
+    this.contentContainer.add(this.scene.add.text(centerX, this.contentStartY + 40,
+      `【${main?.name || '主城'}】已沦陷\n夺回主城之前无法操作`, {
+        fontSize: '16px', color: '#8b4513', fontStyle: 'bold', align: 'center', padding: { top: 4 },
+        wordWrap: { width: this.panelWidth * 0.8 },
+      }).setOrigin(0.5, 0));
+  }
+
+  /**
+   * 迎击蛮族：记 1 条其他行动（不受上限限制），选兵组进战斗（复用副本的 DungeonSelector）。
+   * 打赢：这组野蛮人消失；它驻守的是沦陷主城的话夺回主城。打输：野蛮人留在原地。
+   * 不论输赢，战斗里被打倒的己方兵组都标记为【阵亡】（soldier.dead = true）：不消失，但之后任何战斗 / 行动都不能用。
+   * 蛮族兵组还没配置（BARBARIAN_CONFIG.battle.team 为空）时，消耗行动后直接判定胜利。
+   */
+  _startBarbarianFight(groupId) {
+    const scene = this.scene;
+    const data = this.data;
+    const gridId = this.gridId;
+    const actionKey = `barbarian_fight_${groupId}_${Date.now()}`;
+    const actionParams = { type: 'barbarian_fight', groupId, gridId };
+
+    const onWin = () => {
+      const r = defeatBarbarian(data, groupId);
+      const recoveredName = r?.recovered ? (data.map.grids[r.recovered]?.name || '主城') : null;
+      return recoveredName ? `击败野蛮人，夺回了【${recoveredName}】` : '击败野蛮人，野蛮人已被击退';
+    };
+    // 战斗结束时，己方被打倒的兵组标记阵亡（召唤物等不在存档里的单位跳过）
+    const markDead = (battle) => {
+      const names = [];
+      for (const p of [...(battle?.attackers ?? []), ...(battle?.defenders ?? [])]) {
+        if (!p?.isPlayer) continue;
+        for (const t of p.troops ?? []) {
+          if ((t?.currentHp ?? 0) > 0) continue;
+          const s = data.military?.[t.instanceId];
+          if (!s || s.dead) continue;
+          s.dead = true;
+          names.push(t.displayName ?? s.name);
+        }
+      }
+      return names.length ? `${names.join('、')}阵亡` : '';
+    };
+    // 战斗结束 / 离开选兵后：刷新地图、事件面板、收入，重新打开这一格的面板（模式可能变了）
+    const refresh = () => {
+      game.refreshTurnIncome(data);
+      saveSystem.save();
+      scene.mapView?.refreshMap(data.map);
+      scene.topInfoBar?.refreshEventPanel?.();
+      scene.topInfoBar?.refresh();
+      if (scene.currentGridPanel) scene.currentGridPanel.destroy();
+      scene.currentGridPanel = new GridPanel(scene, gridId, data);
+    };
+
+    const reason = this._getBarbarianFightBlockReason();
+    if (reason) { game.showTips(scene, reason); return; }
+
+    if (!(BARBARIAN_CONFIG.battle?.team?.length > 0)) {
+      // 其他行动没有上限：直接记进行动列表
+      data.actionList ??= {};
+      (data.actionList.others ??= {})[actionKey] = { ...actionParams, result: 'win' };
+      const text = onWin();
+      refresh();
+      game.showTips(scene, `${text}（蛮族兵组尚未配置，直接判定胜利）`);
+      return;
+    }
+
+    new DungeonSelector(scene, data, 'barbarian', {
+      dungeonData: BARBARIAN_CONFIG.battle,
+      title: '迎击蛮族 · 选择出战兵组',
+      getBlockReason: () => this._getBarbarianFightBlockReason(),
+      actionKey,
+      actionParams,
+      actionType: 'others',
+      noActionLimit: true,
+      // 移民星舟在行驶中，不能出战
+      disabledLabel: (s) => (MILITARY_UNIT[s.name]?.special_ability?.migration ? '行驶中' : null),
+      closeConfirm: '离开战斗会消耗本次行动，是否继续？',
+      onBattleEnd: ({ battle, playerWon }) => {
+        const deadText = markDead(battle);
+        const text = playerWon ? onWin() : '迎击失败，野蛮人仍在原地';
+        return deadText ? `${text}\n${deadText}` : text;
+      },
+      onExit: refresh,
+    });
+  }
+
   /** 当前格点相邻是否还有完全没探索过的格点（移民星舟【继续开拓】的可选目标，同 _startContinueExplore） */
   _hasUnknownNeighbor() {
     const mapGrids = MAPS.grids ?? {};
@@ -425,6 +589,8 @@ export class GridPanel {
       this.scene.mapView?.refreshMap(this.data.map);
       game.showTips(this.scene, `${shipName}已解散`);
       this._renderWildernessTab();
+      // 主城全部沦陷时解散了最后一艘移民星舟 → 游戏结束
+      this.scene.checkBarbarianGameOver?.();
     });
     addBtn(70, '取消', 'common_btn', destroy);
   }
@@ -437,10 +603,11 @@ export class GridPanel {
     const grids = this.data.map?.grids ?? {};
     const g = grids[this.gridId];
     if (!g || g.isMain || g.hasMain) return null;
+    if (getBarbarianAt(this.data, this.gridId)) return null; // 野蛮人在这一格，不能开发
     const mv = this.scene.mapView;
     if (!mv) return null;
     for (const [mainId, mg] of Object.entries(grids)) {
-      if (!mg?.isMain) continue;
+      if (!mg?.isMain || mg.fallen) continue; // 沦陷的主城不能开发空地
       const ring1 = new Set(mv.getGridNeighbors(mainId).filter(Boolean));
       if (ring1.has(this.gridId)) continue;
       for (const n of ring1) {
@@ -984,6 +1151,15 @@ export class GridPanel {
   }
 
   switchTab(tabId) {
+    // 野蛮人 / 沦陷城池：没有 tab 系统
+    if (this._panelMode === 'barbarian') {
+      this._renderBarbarianTab();
+      return;
+    }
+    if (this._panelMode === 'fallen') {
+      this._renderFallenTab();
+      return;
+    }
     // 野地格点没有 tab 系统，渲染野地内容
     if (this._isWilderness) {
       this._renderWildernessTab();

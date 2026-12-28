@@ -41,6 +41,10 @@ import { ITEM, ITEM_ORDER, getItemPropertyLines } from '../data/item.js';
 import { GREAT_PEOPLE } from '../data/great_people.js';
 import { military } from '../system/military.js';
 import { GRID_BTN_ASSETS } from '../data/gridButtonImages.js';
+import {
+  settleBarbarianCapture, moveBarbarians, isRealmCollapsed, isBarbarianGameOver,
+} from '../system/barbarian.js';
+import { EVENT, settleEventTriggers, fireEvent } from '../data/event.js';
 
 /** 按地图配置取格点地形：单一地形直接返回，多种地形随机一个（同 turnSystem 探索地形） */
 function pickMapTerrain(gridId) {
@@ -160,6 +164,7 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     this.saveData = saveSystem.currentSaveData;
+    this._gameOverShown = false; // 场景会被复用（返回存档选择后再进入），每次进入重置
     // 挂载到 scene 实例，供配置表的 trigger 回调及 UI 通过 scene.ERA / scene.BUILDING 访问
     this.ERA = ERA;
     this.BUILDING = BUILDING;
@@ -189,6 +194,9 @@ export class GameScene extends Phaser.Scene {
       this.turnSystem.executeTurn(); // 感觉没必要拆成两个，后面看情况全都丢到turnSystem里面
       //this.refreshAll()
     });
+
+    // 【野蛮人入侵】读档时已经是游戏结束状态（主城全部沦陷且没有移民星舟）：直接弹出游戏结束
+    this.time.delayedCall(300, () => this.checkBarbarianGameOver());
     this.events.on('TURN_FINALISED', (result) => {
       console.log('开始回合结算：', result);
       var data = this.saveData;
@@ -449,8 +457,14 @@ export class GameScene extends Phaser.Scene {
         }
       }
 
-      // 3.5【训练倒计时】每回合减少1，完成后调用 military.addSoldier 获得兵组
-      const trainingQueue = data.military_training ?? {};
+      // 3.45【野蛮人入侵 · 主城沦陷】站在未沦陷主城上、本回合没被击败的野蛮人 → 主城沦陷（见 system/barbarian.js）。
+      // 放在驻扎 / 人口消耗 / 收益计算之前：沦陷当回合，这座城就不再结算驻扎、人口，收益归 0
+      const fallenMains = settleBarbarianCapture(data);
+      // 主城全部沦陷：所有辅助系统失效（训练、科技研究暂停，只剩移民星舟能用）
+      const realmCollapsed = isRealmCollapsed(data);
+
+      // 3.5【训练倒计时】每回合减少1，完成后调用 military.addSoldier 获得兵组（主城全部沦陷时暂停）
+      const trainingQueue = realmCollapsed ? {} : (data.military_training ?? {});
       const completedTraining = [];
       for (const [key, entry] of Object.entries(trainingQueue)) {
         entry.round = (entry.round ?? 1) - 1;
@@ -490,10 +504,13 @@ export class GameScene extends Phaser.Scene {
         data.resource[`${k}_income`] = total[k];
       }
 
+      // 4.5【野蛮人入侵 · 进军】收益按野蛮人本回合所在的格子算完之后，行进中的野蛮人朝目标主城前进一格
+      moveBarbarians(data, (id) => this.mapView.getGridNeighbors(id));
+
       // *注：↓【BUFF类】的倒计时放在最后，避免太早有buff影响当前回合资源计算（比如：消耗文化换取额外行动的政策，这回合解锁的话应该下回合才开始扣资源，因为这回合拿不到额外的行动）
 
       // 5.【科技结算】
-      if (data.tech_tree) {
+      if (data.tech_tree && !realmCollapsed) { // 主城全部沦陷时科技研究暂停
         const techFinished = [];
 
         for (const [techId, turns] of Object.entries(data.tech_tree.researching)) {
@@ -527,6 +544,10 @@ export class GameScene extends Phaser.Scene {
       } else {
         data.process.turn++;
       }
+
+      // 8.5【事件】在回合数 +1 之后检查所有事件的触发条件（data/event.js），满足的触发
+      // （例如【野蛮人入侵】：第 20 回合刷新野蛮人）
+      const eventTips = settleEventTriggers(data, (id) => this.mapView.getGridNeighbors(id));
 
       // 9.【Trigger 类事件结算】
       // 在 turn++ 之后执行，保证效果在新回合数据环境下生效
@@ -576,9 +597,16 @@ export class GameScene extends Phaser.Scene {
       if (expiredShips.length > 0) {
         tipLines.push(`${[...new Set(expiredShips)].join('、')}已行驶满 ${MIGRATION_MAX_TRAVEL} 格，已解散`);
       }
+      for (const t of eventTips) tipLines.push(`${t}（详见任务面板下方的事件）`);
+      if (fallenMains.length > 0) {
+        const names = fallenMains.map(id => data.map.grids[id]?.name || '主城').join('、');
+        tipLines.push(`【${names}】被野蛮人攻陷，城池全部收益归0`);
+      }
       if (tipLines.length > 0) game.showTips(this, tipLines.join('\n'));
       // 14.【探索周边】结果弹窗
       showExploreNearResults(this, exploreNearReports);
+      // 15.【野蛮人入侵】主城全部沦陷且没有移民星舟 → 游戏结束
+      this.checkBarbarianGameOver();
     });
 
   }
@@ -677,9 +705,9 @@ export class GameScene extends Phaser.Scene {
     // 存档里没有 gm 这一项：普通玩家，不显示 GM 面板
     if (!this.saveData || !Object.prototype.hasOwnProperty.call(this.saveData, 'gm')) return;
     const W = 220, BTN_H = 30, GAP = 8, PAD = 10, TITLE_H = 22, GM_PANEL_MARGIN = 12;
-    // 面板高度随按钮数变化：普通 4 个，GM 模式下多【发放道具】【读取玩家存档】两个
+    // 面板高度随按钮数变化：普通 5 个，GM 模式下多【发放道具】【读取玩家存档】两个
     const calcH = (n) => PAD + TITLE_H + n * BTN_H + (n - 1) * GAP + PAD;
-    let H = calcH(this.saveData.gm === true ? 6 : 4);
+    let H = calcH(this.saveData.gm === true ? 7 : 5);
 
     const panel = this.add.container(0, 0).setDepth(900).setScrollFactor(0);
     const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.6)
@@ -725,22 +753,27 @@ export class GameScene extends Phaser.Scene {
         gmBtn.txt.setText(isGm ? '移除GM' : '成为GM');
         gmBtn.btn.setFillStyle(isGm ? GM_OFF_COLOR : GM_ON_COLOR, 1);
         if (!isGm) { this._closeGmItemPanel(); this._closeSnapshotViewer(); }
+        this._closeGmEventPanel();
         layout();
         saveSystem.save();
         game.showTips(this, isGm ? '已成为GM' : '已移除GM');
       });
 
+    // 事件：点击后在 GM 面板右边列出可以手动触发的事件（见 toggleGmEventPanel）
+    addBtn(4, '事件', 0xa0522d, () => this.toggleGmEventPanel());
+
     // GM 模式专属：发放道具（打开道具选择面板，见 toggleGmItemPanel）
-    const itemBtn = addBtn(4, '发放道具到仓库', 0xb7950b, () => this.toggleGmItemPanel());
+    const itemBtn = addBtn(5, '发放道具到仓库', 0xb7950b, () => this.toggleGmItemPanel());
     // GM 模式专属：上传玩家进入新时代时自动下载的加密 txt，查看对方当时的存档状态
-    const readBtn = addBtn(5, '读取玩家存档', 0x16a085, () => this.gmReadSnapshot());
+    const readBtn = addBtn(6, '读取玩家存档', 0x16a085, () => this.gmReadSnapshot());
 
     const place = (w, h) => panel.setPosition(GM_PANEL_MARGIN, h - H - GM_PANEL_MARGIN);
     // 按当前是否 GM 显示 / 隐藏【发放道具】，并调整面板高度（底边贴住屏幕下沿不变）
     const layout = () => {
       const isGm = this.saveData.gm === true;
       for (const b of [itemBtn, readBtn]) { b.btn.setVisible(isGm); b.txt.setVisible(isGm); }
-      H = calcH(isGm ? 6 : 4);
+      H = calcH(isGm ? 7 : 5);
+      this._closeGmEventPanel(); // 面板高度变了，事件选项的位置跟着变，直接收起
       bg.setSize(W, H);
       bg.input?.hitArea?.setSize(W, H);
       place(this.scale.width, this.scale.height);
@@ -748,6 +781,60 @@ export class GameScene extends Phaser.Scene {
     layout();
     this.scale.on('resize', (size) => place(size.width, size.height));
     this.gmPanel = panel;
+  }
+
+  /**
+   * GM【事件】：GM 面板右边列出 data/event.js 里的全部事件，点一个就立即触发一次（再点【事件】收起）。
+   * GM 触发不看触发条件，也不记为已触发，不影响事件自己的自动触发（例如野蛮人入侵的第 20 回合）。
+   */
+  toggleGmEventPanel() {
+    if (this._gmEventPanel) { this._closeGmEventPanel(); return; }
+    const events = Object.entries(EVENT).map(([key, ev]) => ({ label: ev.name, run: () => this._gmFireEvent(key) }));
+    const W = 160, BTN_H = 30, GAP = 8, PAD = 10, TITLE_H = 22;
+    const H = PAD + TITLE_H + events.length * BTN_H + (events.length - 1) * GAP + PAD;
+    const gp = this.gmPanel;
+    const gpBounds = gp?.getBounds();
+    const x = (gpBounds ? gpBounds.right : 232) + 8;
+    const y = (gpBounds ? gpBounds.bottom : this.scale.height - 12) - H;
+
+    const panel = this.add.container(x, y).setDepth(901).setScrollFactor(0);
+    panel.add(this.add.rectangle(0, 0, W, H, 0x000000, 0.75).setOrigin(0, 0).setStrokeStyle(1, 0x888888, 0.8).setInteractive());
+    panel.add(this.add.text(W / 2, PAD + TITLE_H / 2, '事件', {
+      fontSize: '14px', color: '#ffcc00', fontStyle: 'bold', padding: { top: 3 },
+    }).setOrigin(0.5));
+    events.forEach((ev, i) => {
+      const by = PAD + TITLE_H + i * (BTN_H + GAP);
+      const btn = this.add.rectangle(PAD, by, W - PAD * 2, BTN_H, 0x8b4513, 1)
+        .setOrigin(0, 0).setStrokeStyle(1, 0xffffff, 0.5).setInteractive({ useHandCursor: true });
+      const txt = this.add.text(W / 2, by + BTN_H / 2, ev.label, {
+        fontSize: '13px', color: '#ffffff', fontStyle: 'bold', padding: { top: 3 },
+      }).setOrigin(0.5);
+      btn.on('pointerover', () => btn.setAlpha(0.8));
+      btn.on('pointerout', () => btn.setAlpha(1));
+      btn.on('pointerdown', () => btn.setAlpha(0.6));
+      btn.on('pointerup', () => { btn.setAlpha(1); ev.run(); });
+      panel.add([btn, txt]);
+    });
+    this._gmEventPanel = panel;
+  }
+
+  _closeGmEventPanel() {
+    this._gmEventPanel?.destroy(true);
+    this._gmEventPanel = null;
+  }
+
+  /** GM：立即触发一次事件 */
+  _gmFireEvent(key) {
+    const data = this.saveData;
+    const tip = fireEvent(key, data, (id) => this.mapView.getGridNeighbors(id));
+    if (tip == null) {
+      game.showTips(this, `【${EVENT[key]?.name ?? key}】现在无法触发`);
+      return;
+    }
+    saveSystem.save();
+    this.mapView.refreshMap(data.map);
+    this.topInfoBar?.refreshEventPanel();
+    game.showTips(this, tip || `已触发【${EVENT[key]?.name ?? key}】`);
   }
 
   /**
@@ -1681,6 +1768,40 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 【野蛮人入侵】游戏结束判定：主城全部沦陷，且没有移民星舟（见 system/barbarian.js）。
+   * 回合结算末尾、解散移民星舟后、读档进入游戏时调用。结束后只能返回存档选择。
+   */
+  checkBarbarianGameOver() {
+    if (this._gameOverShown || !this.saveData || !isBarbarianGameOver(this.saveData)) return false;
+    this._gameOverShown = true;
+    const { width, height } = this.scale;
+    const DEPTH = 5000;
+    const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.8)
+      .setDepth(DEPTH).setScrollFactor(0).setInteractive();
+    const box = this.add.container(width / 2, height / 2).setDepth(DEPTH + 1).setScrollFactor(0);
+    box.add(this.add.rectangle(0, 0, 440, 230, 0x12111e, 0.97).setStrokeStyle(2, 0x8b4513, 1));
+    box.add(this.add.text(0, -70, '游戏结束', {
+      fontFamily: 'serif', fontSize: '30px', color: '#ff7043', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5));
+    box.add(this.add.text(0, -10, '所有主城均已被野蛮人攻陷，\n且没有行驶中的移民星舟。', {
+      fontFamily: 'sans-serif', fontSize: '17px', color: '#f5e6c8', align: 'center', padding: { top: 4 },
+    }).setOrigin(0.5));
+    const btn = this.add.image(0, 65, 'common_btn').setDisplaySize(180, 44).setInteractive({ useHandCursor: true });
+    const btnTxt = this.add.text(0, 65, '返回存档选择', {
+      fontFamily: 'sans-serif', fontSize: '17px', color: '#ffffff', stroke: '#000000', strokeThickness: 3,
+    }).setOrigin(0.5);
+    btn.on('pointerover', () => btn.setAlpha(0.8));
+    btn.on('pointerout', () => btn.setAlpha(1));
+    btn.on('pointerup', () => {
+      saveSystem.save();
+      this.scene.start('SaveSelect');
+    });
+    box.add([btn, btnTxt]);
+    void overlay;
+    return true;
+  }
+
   createOverlay() {
     if (this.overlay) return; // 已存在则不重复创建
 
@@ -1766,6 +1887,12 @@ export class GameScene extends Phaser.Scene {
    */
   openSystem(systemType) {
     console.log('打开系统:', systemType);
+
+    // 【野蛮人入侵】主城全部沦陷：科技树、军事行动、名人这些辅助系统全部失效（个人信息、仓库、行动列表只是查看，照常能开）
+    if (['tech_tree', 'military', 'great_people'].includes(systemType) && isRealmCollapsed(this.saveData)) {
+      game.showTips(this, '所有主城均已沦陷，无法使用');
+      return;
+    }
 
     // 如果已有打开的系统，先关闭
     if (this.currentSystem) {

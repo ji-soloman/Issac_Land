@@ -700,6 +700,7 @@ export class SoldierSelector {
 
     for (const [id, soldier] of Object.entries(this.saveData.military)) {
       if (soldier.currentStatus) continue;
+      if (soldier.dead) continue; // 阵亡的兵组（被野蛮人击败）不能再执行任何行动
 
       if (this.config.filter) {
         if (this.config.filter(soldier)) {

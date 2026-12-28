@@ -1,6 +1,7 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { WONDER } from '../data/wonder.js';
 import { REGION } from '../data/region.js';
+import { getBarbarianAt, isCityFallen } from '../system/barbarian.js';
 
 // 区域颜色映射（与 GridPanel / CreateRegion 保持一致）
 // key 对应 REGION[x].color，value 为 Phaser 十六进制颜色
@@ -578,6 +579,20 @@ export class MapView {
     let strokeColor = isMain ? 0xffff00 : 0x606060;
     let strokeWidth = isMain ? 3 : 2;
 
+    // 【野蛮人入侵】野蛮人所在的格子变成棕色（只有已解锁的格子会被绘制，所以未探索的地方看不到野蛮人）；
+    // 所属主城已沦陷的格子描边改成深棕色
+    const fullSave = this.scene.saveData;
+    const barbarianHere = !!getBarbarianAt(fullSave, gridId);
+    if (barbarianHere) {
+      fillColor = 0x8b5a2b;
+      fillAlpha = 0.85;
+      strokeColor = 0x4a2a10;
+      strokeWidth = 3;
+    } else if (isCityFallen(fullSave?.map?.grids, gridId)) {
+      strokeColor = 0x5a3412;
+      strokeWidth = 3;
+    }
+
     // 创建格子容器和图形对象
     const cellContainer = this.scene.add.container(x, y);
     this.gridsContainer.add(cellContainer);
@@ -604,7 +619,7 @@ export class MapView {
       let currentStrokeAlpha = 1.0;
 
       // 如果有奇观或区域立绘，且鼠标没有悬浮在格子上，将格子和边框的透明度降为 0.1
-      if ((hasWonder || hasRegionImage) && !isHover) {
+      if ((hasWonder || hasRegionImage) && !isHover && !barbarianHere) {
         currentFillAlpha = 0.1;
         currentStrokeAlpha = 0.1;
       }
@@ -720,6 +735,18 @@ export class MapView {
     }
 
     drawBase(false);
+
+    // 野蛮人标记：立绘染成棕色，格子中间放一个"蛮"字（不可交互，不挡点击）
+    if (barbarianHere) {
+      regionImage?.setTint(0xb07040);
+      wonderImage?.setTint(0xb07040);
+      const mark = this.scene.add.container(0, 0);
+      mark.add(this.scene.add.circle(0, 0, 15, 0x4a2a10, 0.95).setStrokeStyle(2, 0xffd08a, 1));
+      mark.add(this.scene.add.text(0, 0, '蛮', {
+        fontSize: '16px', color: '#ffd08a', fontStyle: 'bold', padding: { top: 2 },
+      }).setOrigin(0.5));
+      cellContainer.add(mark);
+    }
 
     // --- 点击事件：所有格子统一绑定 ---
     // 普通点击逻辑保持不变（仅触发 this.onGridClick）；
