@@ -333,6 +333,22 @@ export class GameScene extends Phaser.Scene {
                   data.region_upgrade_used[upGroup] = true;
                 }
               }
+              // 【空地开发】：第二圈的野地并入对应主城，成为正式的主城区域（分城格点，区域为空，可以再建区域）。
+              // 野地上停着的移民星舟一并解散（同探索地形把野地并进城池时的做法）
+              else if (actionCivil.startsWith('develop_wild_')) {
+                const g = data.map.grids[param.gridId];
+                if (g && !g.isMain && !g.hasMain && data.map.grids[param.mainGridId]?.isMain) {
+                  if (g.soldier && data.military?.[g.soldier]) delete data.military[g.soldier];
+                  const { soldier, ...rest } = g;
+                  data.map.grids[param.gridId] = {
+                    ...rest,
+                    hasMain: param.mainGridId,
+                    region: '',
+                    buildings: g.buildings ?? {},
+                    products: g.products ?? {},
+                  };
+                }
+              }
               // 【建造建筑】
               else if (actionCivil.startsWith('build_building')) {
                 const gn = data.map.grids[param.gridId];

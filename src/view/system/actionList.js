@@ -504,6 +504,10 @@ export class ActionListSystem {
       markedIntro = '将' + this.getGridName(actionData.gridId) + '的【' + (REGION[actionData.fromRegion]?.name ?? actionData.fromRegion)
         + '】升级为【' + (REGION[actionData.regionKey]?.name ?? actionData.regionKey) + '】';
     }
+    else if (markedIntro.startsWith('develop_wild_')) {
+      // actionData: { gridId, mainGridId, cost }，见 gridPanel.js 的【空地开发】
+      markedIntro = '在' + this.getGridName(actionData.mainGridId) + '开发一块空地';
+    }
     else if (markedIntro.startsWith('remove_region')) {
       // desc 由 gridPanel._showRemoveRegionConfirm 写入，格式为"移除XX"
       markedIntro = actionData.desc ?? `移除区域`;
@@ -660,4 +664,4 @@ export class ActionListSystem {
       this.container.destroy();
     }
   }
-}
+}

@@ -173,6 +173,10 @@ export class TurnSystem {
       else if (actionType.startsWith('upgrade_region')) {
         result.civil[actionType] = params;
       }
+      else if (actionType.startsWith('develop_wild_')) {
+        // 空地开发：gameScene 第 2 步把野地并入主城
+        result.civil[actionType] = params;
+      }
       else if (actionType.startsWith('remove_region')) {
         result.civil[actionType] = params;
       }

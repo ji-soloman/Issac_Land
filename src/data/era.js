@@ -178,7 +178,22 @@ export const ERA = {
         filter({ savedata }) {
           return allGrids(savedata).some(([, gn]) => gn?.isMain && isCapitalRegion(gn.region));
         },
-      }
+      },
+      3: {
+        info: '扩张：从主城【探索周边】，让首都王城拥有至少8个区域',
+        target: 8,
+        // 首都王城（区域属于 capital 升级组的主城）名下的格点数（hasMain 指向它的格点，不含主城自己）；
+        // 第一圈最多 6 格，要再通过【探索周边】+【空地开发】把第二圈的格子并进来
+        progress({ savedata }) {
+          const grids = allGrids(savedata);
+          let best = 0;
+          for (const [gid, gn] of grids) {
+            if (!gn?.isMain || !isCapitalRegion(gn.region)) continue;
+            best = Math.max(best, grids.filter(([, g]) => g?.hasMain === gid).length);
+          }
+          return best;
+        },
+      },
     },
     prize: {
       21: 2,

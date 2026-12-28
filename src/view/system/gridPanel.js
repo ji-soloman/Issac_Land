@@ -272,7 +272,27 @@ export class GridPanel {
     const maxTravel = 12;
     const travelFull = travelCount >= maxTravel;
 
-    if (hasMigration) {
+    // 移民星舟只能开往完全没探索过的格点；相邻格点都已探索（空地 / 城区）时，按钮换成【星船靠岸】（解散，不消耗行动）。
+    // 每回合只能行动一次：本回合已经开拓过的星舟，要到下回合才能靠岸。
+    // 行驶满 12 格的星舟回合结算时会自动解散，不提供靠岸（走下面"无法继续移动"的提示）
+    const noWayOut = hasMigration && !travelFull && !this._hasUnknownNeighbor();
+    if (hasMigration && noWayOut) {
+      this.createActionButton(
+        '星船靠岸', centerX, y, btnWidth, btnHeight,
+        0x5d4037, !alreadyUsed,
+        () => this._showShipLandConfirm(soldierId),
+        '#ffffff', GRID_BTN_IMG.migration,
+      );
+      y += btnHeight + 15;
+      if (alreadyUsed) {
+        this.contentContainer.add(this.scene.add.text(centerX, y, '本回合已行动', {
+          fontSize: '14px', color: '#666666', padding: { top: 4 },
+        }).setOrigin(0.5, 0.5));
+        y += 24;
+      }
+      y += 15;
+    }
+    else if (hasMigration) {
       const canExplore = !alreadyUsed && !travelFull;
       this.createActionButton(
         '继续开拓', centerX, y, btnWidth, btnHeight,
@@ -300,6 +320,17 @@ export class GridPanel {
         y += 24;
       }
       y += 15;
+    }
+
+    // 空地开发：只有某个主城第二圈的野地才有这个按钮；消耗 1 民生行动 + 财富，回合结算后并入该主城
+    // 停着移民星舟的空地不能开发（不显示按钮）
+    const devMain = hasMigration ? null : this._findDevelopMainCity();
+    if (devMain) {
+      const pending = !!this.data.actionList?.civil?.['develop_wild_' + this.gridId];
+      const canDev = !pending && game.hasAvailableAction('civil');
+      this.createActionButton('空地开发', centerX, y, btnWidth, btnHeight, 0x6d4c41, canDev,
+        () => this._showDevelopWildConfirm(devMain));
+      y += btnHeight + 15;
     }
 
     // 建设新城：与所有已存在主城的最短格点距离都 > 8，且该种族允许在这种地形上建城（见 race.js 的 found_terrain）
@@ -330,6 +361,150 @@ export class GridPanel {
         fontSize: '18px', color: '#666666', padding: { top: 4 },
       }).setOrigin(0.5, 0));
     }
+  }
+
+  /** 当前格点相邻是否还有完全没探索过的格点（移民星舟【继续开拓】的可选目标，同 _startContinueExplore） */
+  _hasUnknownNeighbor() {
+    const mapGrids = MAPS.grids ?? {};
+    const saveGrids = this.data.map?.grids ?? {};
+    const neighbors = this.scene.mapView?.getGridNeighbors(this.gridId) ?? [];
+    return neighbors.some(nId => nId && mapGrids[nId] && !saveGrids[nId]);
+  }
+
+  /** 【星船靠岸】二级确认：确认后解散移民星舟并返还 财富×5、魔石×10，不消耗行动条；所在格点保留为已发现的空地 */
+  _showShipLandConfirm(soldierId) {
+    const { width, height } = this.scene.scale;
+    const W = 440, H = 190;
+    const cx = width / 2, cy = height / 2;
+    const DEPTH = 3000;
+    const soldier = this.data.military?.[soldierId];
+    const shipName = MILITARY_UNIT[soldier?.name]?.name ?? '移民星舟';
+
+    const overlay = this.scene.add.rectangle(cx, cy, width, height, 0x000000, 0.55).setDepth(DEPTH).setInteractive();
+    const modal = this.scene.add.container(cx, cy).setDepth(DEPTH + 1);
+    modal.add(this.scene.add.rectangle(0, 0, W, H, 0x12111e, 0.97).setStrokeStyle(1.5, 0x7a6050, 1));
+    modal.add(this.scene.add.text(0, -H / 2 + 22, '星船靠岸', {
+      fontFamily: 'sans-serif', fontSize: '18px', color: '#ffeb3b', fontStyle: 'bold', align: 'center',
+    }).setOrigin(0.5));
+
+    // 正文"是否解散【兵组名】并获得财富×5，魔石×10？"，兵组名高亮（三段文字横向拼接居中）
+    const REFUND = { wealth: 5, magic: 10 };
+    const style = { fontFamily: 'sans-serif', fontSize: '17px', color: '#f5e6c8' };
+    const t1 = this.scene.add.text(0, -12, '是否解散', style).setOrigin(0, 0.5);
+    const t2 = this.scene.add.text(0, -12, shipName, { ...style, color: '#ffd54f' }).setOrigin(0, 0.5);
+    const t3 = this.scene.add.text(0, -12, `并获得财富×${REFUND.wealth}，魔石×${REFUND.magic}？`, style).setOrigin(0, 0.5);
+    const total = t1.width + t2.width + t3.width;
+    t1.x = -total / 2; t2.x = t1.x + t1.width; t3.x = t2.x + t2.width;
+    modal.add([t1, t2, t3]);
+
+    const destroy = () => { modal.destroy(true); overlay.destroy(); };
+    const addBtn = (x, label, textureKey, onClick) => {
+      const BW = 120, BH = 38, by = H / 2 - 34;
+      const btnBg = this.scene.add.image(x, by, textureKey).setDisplaySize(BW, BH).setInteractive({ useHandCursor: true });
+      const btnTxt = this.scene.add.text(x, by, label, {
+        fontFamily: 'sans-serif', fontSize: '17px', color: '#ffffff', stroke: '#000000', strokeThickness: 3,
+      }).setOrigin(0.5);
+      btnBg.on('pointerover', () => btnBg.setAlpha(0.8));
+      btnBg.on('pointerout', () => btnBg.setAlpha(1));
+      btnBg.on('pointerdown', () => btnBg.setAlpha(0.6));
+      btnBg.on('pointerup', () => { btnBg.setAlpha(1); onClick(); });
+      modal.add([btnBg, btnTxt]);
+    };
+    addBtn(-70, '确认', 'common_btn_green', () => {
+      destroy();
+      if (this.data.military) delete this.data.military[soldierId];
+      for (const g of Object.values(this.data.map?.grids ?? {})) {
+        if (g?.soldier === soldierId) delete g.soldier;
+      }
+      for (const [res, val] of Object.entries(REFUND)) {
+        this.data.resource[res] = (Number(this.data.resource[res]) || 0) + val;
+      }
+      saveSystem.save();
+      this.scene.topInfoBar?.refresh();
+      this.scene.mapView?.refreshMap(this.data.map);
+      game.showTips(this.scene, `${shipName}已解散`);
+      this._renderWildernessTab();
+    });
+    addBtn(70, '取消', 'common_btn', destroy);
+  }
+
+  /**
+   * 【空地开发】当前野地属于哪个主城的第二圈（主城相邻一圈的再外面一圈），返回主城格点 id；都不是返回 null。
+   * 只针对野地（已发现但不属于任何城池的格点）。
+   */
+  _findDevelopMainCity() {
+    const grids = this.data.map?.grids ?? {};
+    const g = grids[this.gridId];
+    if (!g || g.isMain || g.hasMain) return null;
+    const mv = this.scene.mapView;
+    if (!mv) return null;
+    for (const [mainId, mg] of Object.entries(grids)) {
+      if (!mg?.isMain) continue;
+      const ring1 = new Set(mv.getGridNeighbors(mainId).filter(Boolean));
+      if (ring1.has(this.gridId)) continue;
+      for (const n of ring1) {
+        if (mv.getGridNeighbors(n).includes(this.gridId)) return mainId;
+      }
+    }
+    return null;
+  }
+
+  /** 【空地开发】这次开发要花的财富：每个主城第 N 次开发 = 10 × N（已开发次数记在 saveData.storage.wild_develop） */
+  _getDevelopCost(mainId) {
+    const done = Number(this.data.storage?.wild_develop?.[mainId]) || 0;
+    return 10 * (done + 1);
+  }
+
+  /** 【空地开发】二级确认：显示消耗的财富，确认后占用 1 民生行动、扣财富，回合结算时并入主城 */
+  _showDevelopWildConfirm(mainId) {
+    const { width, height } = this.scene.scale;
+    const W = 360, H = 200;
+    const cx = width / 2, cy = height / 2;
+    const DEPTH = 3000;
+    const cost = this._getDevelopCost(mainId);
+
+    const overlay = this.scene.add.rectangle(cx, cy, width, height, 0x000000, 0.55).setDepth(DEPTH).setInteractive();
+    const modal = this.scene.add.container(cx, cy).setDepth(DEPTH + 1);
+    modal.add(this.scene.add.rectangle(0, 0, W, H, 0x12111e, 0.97).setStrokeStyle(1.5, 0x7a6050, 1));
+    modal.add(this.scene.add.text(0, -H / 2 + 22, '空地开发', {
+      fontFamily: 'sans-serif', fontSize: '18px', color: '#ffeb3b', fontStyle: 'bold', align: 'center',
+    }).setOrigin(0.5));
+    modal.add(this.scene.add.text(0, -12, `是否消耗财富×${cost}开发这块空地？`, {
+      fontFamily: 'sans-serif', fontSize: '17px', color: '#f5e6c8', align: 'center', wordWrap: { width: W - 40 },
+    }).setOrigin(0.5));
+
+    const destroy = () => { modal.destroy(true); overlay.destroy(); };
+    const addBtn = (x, label, textureKey, onClick) => {
+      const BW = 120, BH = 38, by = H / 2 - 34;
+      const btnBg = this.scene.add.image(x, by, textureKey).setDisplaySize(BW, BH).setInteractive({ useHandCursor: true });
+      const btnTxt = this.scene.add.text(x, by, label, {
+        fontFamily: 'sans-serif', fontSize: '17px', color: '#ffffff', stroke: '#000000', strokeThickness: 3,
+      }).setOrigin(0.5);
+      btnBg.on('pointerover', () => btnBg.setAlpha(0.8));
+      btnBg.on('pointerout', () => btnBg.setAlpha(1));
+      btnBg.on('pointerdown', () => btnBg.setAlpha(0.6));
+      btnBg.on('pointerup', () => { btnBg.setAlpha(1); onClick(); });
+      modal.add([btnBg, btnTxt]);
+    };
+    addBtn(-70, '确认', 'common_btn_green', () => {
+      if ((Number(this.data.resource?.wealth) || 0) < cost) { game.showTips(this.scene, '财富不足'); return; }
+      destroy();
+      game.addAction('civil', 'develop_wild_' + this.gridId, { type: 'develop_wild', gridId: this.gridId, mainGridId: mainId, cost }, {
+        onFail: (info) => { if (info.reason === 'limit') game.showTips(this.scene, '民生行动数量超过上限'); },
+        onComplete: (ok) => {
+          if (!ok) return;
+          // 确认时扣财富，并记一次开发次数（下一块按次数算价格）
+          this.data.resource.wealth = (Number(this.data.resource.wealth) || 0) - cost;
+          this.data.storage ??= {};
+          this.data.storage.wild_develop ??= {};
+          this.data.storage.wild_develop[mainId] = (Number(this.data.storage.wild_develop[mainId]) || 0) + 1;
+          saveSystem.save();
+          this.scene.topInfoBar?.refresh();
+          this._renderWildernessTab();
+        },
+      });
+    });
+    addBtn(70, '取消', 'common_btn', destroy);
   }
 
   /**
