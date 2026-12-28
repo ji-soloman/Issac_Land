@@ -328,7 +328,8 @@ export class GridPanel {
     if (devMain) {
       const pending = !!this.data.actionList?.civil?.['develop_wild_' + this.gridId];
       const canDev = !pending && game.hasAvailableAction('civil');
-      this.createActionButton('空地开发', centerX, y, btnWidth, btnHeight, 0x6d4c41, canDev,
+      // 已经下达开发（等回合结算）的空地，按钮显示"空地开发中"并变灰
+      this.createActionButton(pending ? '空地开发中' : '空地开发', centerX, y, btnWidth, btnHeight, 0x6d4c41, canDev,
         () => this._showDevelopWildConfirm(devMain));
       y += btnHeight + 15;
     }

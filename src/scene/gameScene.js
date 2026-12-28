@@ -42,6 +42,14 @@ import { GREAT_PEOPLE } from '../data/great_people.js';
 import { military } from '../system/military.js';
 import { GRID_BTN_ASSETS } from '../data/gridButtonImages.js';
 
+/** 按地图配置取格点地形：单一地形直接返回，多种地形随机一个（同 turnSystem 探索地形） */
+function pickMapTerrain(gridId) {
+  const type = MAPS.grids?.[gridId]?.type;
+  if (typeof type === 'string') return type;
+  if (Array.isArray(type) && type.length) return type[Math.floor(Math.random() * type.length)];
+  return '';
+}
+
 export class GameScene extends Phaser.Scene {
   constructor() {
     super('GameScene');
@@ -347,6 +355,10 @@ export class GameScene extends Phaser.Scene {
                     buildings: g.buildings ?? {},
                     products: g.products ?? {},
                   };
+                  // 分城格点要有 terrain 才能建区域（同探索地形）：从地图配置取，多种地形随机一个
+                  if (!data.map.grids[param.gridId].terrain) {
+                    data.map.grids[param.gridId].terrain = pickMapTerrain(param.gridId);
+                  }
                 }
               }
               // 【建造建筑】
@@ -412,6 +424,14 @@ export class GameScene extends Phaser.Scene {
           if (Object.keys(gridsInfo.createBuilding).length === 0) {
             delete gridsInfo.createBuilding;
           }
+        }
+      }
+
+      // 3.3【分城地形补全】旧版【空地开发】并入的格子没写 terrain，导致不能建区域；这里给缺地形的分城格点补上
+      for (const [gid, g] of Object.entries(data.map?.grids ?? {})) {
+        if (g?.hasMain && !g.terrain) {
+          const t = pickMapTerrain(gid);
+          if (t) g.terrain = t;
         }
       }
 
