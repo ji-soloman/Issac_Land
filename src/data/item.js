@@ -125,7 +125,7 @@ export const ITEM_CATEGORY = {
   battle: { name: '战斗道具', order: 3 },  // 战斗中使用
   enhance: { name: '兵组强化', order: 4 },  // 兵组相关：解锁技能的图腾、升级时的辅助材料等
   unlock: { name: '解锁凭证', order: 5 },  // 解锁特殊区域 / 建筑等
-  material: { name: '其他材料', order: 6 },  // boss 掉落的材料等
+  material: { name: '物产资源', order: 6 },  // boss 掉落的材料、动物 / 农作物 / 矿物 / 晶石 / 文物类材料等
 };
 
 /**
@@ -826,7 +826,7 @@ export const ITEM_LIST = [
   [114, {
     name: '神庙图纸',
     image: 'assets/item/114.png',
-    info: '解锁特殊区域【羽蛇神庙】',
+    info: '解锁特殊区域【羽蛇神庙】：每回合财富+1，文化+3，食物+3；住房+3，奇观槽位+1；科技研究消耗的文化-1（至少为1）；远程类兵组升级时酸毒伤害额外+1；驻扎1人口。',
     ref: '副本积分兑换',
     category: 'unlock',
   }],

@@ -812,6 +812,41 @@ export const REGION = {
     // 地图上显示的都城立绘：assets/region/map/<区域key>.png（见 gameScene 预加载、mapView.createHexagon）
     map_image: { scale: 1, x: 0.2, y: 7.4 },
   },
+  // 二级圣地：由普通【圣地】升级而来（主城【其他功能】→【升级区域】，或该格点面板里的【升级区域】），
+  // 升级时消耗道具【神庙图纸】（玛雅副本商店兑换，见 dungeon_shop.js）
+  feathered_serpent_temple: {
+    name: '羽蛇神庙',
+    terrainInfo: '升级的圣地',
+    special_info: '玛雅人的圣地，玛雅副本兑换',
+    effect_info: '每回合财富+1，文化+3，食物+3；住房+3，奇观槽位+1；科技研究消耗的文化-1（至少为1）；远程类兵组升级时酸毒伤害额外+1；驻扎1人口',
+    effect: {
+      normal: {
+        housing: 3,
+        wonder_slot: 1,
+        research_culture: -1,      // 科技研究消耗的文化-1（至少为1，techTree.getTechCostInfo 结算）
+        ranged_upgrade_acid: 1,    // 远程类兵组升级时酸毒攻击额外+1（militaryUnitView 培养页 _calcUpgradeGain 结算）
+      },
+      turn: {
+        wealth: 1,
+        culture: 3,
+        food: 3,
+      },
+    },
+    category: {
+      holy: true,
+    },
+    round: 4,
+    color: 'holy',
+    // 驻扎 1 人口：升级时空闲人口须多于 1，确认后锁定，每回合消耗 1×种族繁育单价，详见 function.js 的 settleGarrison
+    garrison: 1,
+    garrison_cost: {},
+    update: 1,
+    upgrade_from: ['holy'],
+    upgrade_items: { 114: 1 },     // 升级消耗的道具：神庙图纸×1（确认升级时扣除）
+    // 地图上显示的立绘：assets/region/map/feathered_serpent_temple.png（参数用 GM 面板【调整特区图片】调好后粘贴到这里）
+    // feathered_serpent_temple
+    map_image: { scale: 1.05, x: 1.8, y: 6.4 },
+  },
 }
 
 // ═══════════════════════════════════════════════════
@@ -831,6 +866,7 @@ export const REGION = {
 //                     付不起则本回合 effect.turn 和非永久 effect.normal（行动条、研究/训练回合、文化减免…）失效，
 //                     住房 / 各类槽位 / 兵种人口上限这类永久效果不受影响（规则见 function.js 顶部注释，建筑也可以写）
 //   garrison_cost     每个驻扎人口每回合的额外资源消耗，如 { magic: 1 }；缺省 = 无
+//   upgrade_items     升级需要消耗的道具 { 物品编号: 数量 }，仓库里不够就不能升级；确认升级时扣除（如羽蛇神庙要【神庙图纸】）
 //
 // 升级判定规则（canUpgradeRegion）：
 //   1. 目标必须有 update 且 > 原区域 update
@@ -908,6 +944,9 @@ export function getRegionUpgradeBlockReason(oldKey, newKey, saveData) {
 
   if (typeof newR.special === 'function' && !newR.special({ race: saveData?.race, subRace: saveData?.subRace })) {
     return '当前种族无法使用该区域';
+  }
+  for (const [itemId, n] of Object.entries(newR.upgrade_items ?? {})) {
+    if ((Number(saveData?.item?.[itemId]) || 0) < n) return '缺少升级所需的道具';
   }
   return null;
 }

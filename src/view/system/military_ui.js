@@ -1,6 +1,6 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { saveSystem } from '../../system/saveSystem.js';
-import { game } from '../../system/function.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 import { MILITARY } from '../../data/military.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { get } from '../../system/i18n.js';
@@ -86,7 +86,7 @@ export class MilitarySystem {
     // 配置参数
     this.config = {
       sidePadding: 80,
-      topPadding: 120,
+      topPadding: 120 + TOP_BAR_H,
       bottomPadding: 50,
       cardWidth: 250,
       cardHeight: 150,
@@ -109,7 +109,7 @@ export class MilitarySystem {
     this.mainContainer.add(bg);
 
     // 标题
-    const titleText = this.scene.add.text(width / 2, 50, '军事行动', {
+    const titleText = this.scene.add.text(width / 2, 50 + TOP_BAR_H, '军事行动', {
       fontSize: '36px',
       color: '#ffd700',
       fontStyle: 'bold',
@@ -465,10 +465,10 @@ export class MilitarySystem {
     const btnW = 140, btnH = 44;
     const btnX = width - 50 - 70 - 140; // 关闭按钮左侧留出空间
 
-    const btnBg = this.scene.add.rectangle(btnX, 50, btnW, btnH, 0x7a3a3a, 0.95)
+    const btnBg = this.scene.add.rectangle(btnX, 50 + TOP_BAR_H, btnW, btnH, 0x7a3a3a, 0.95)
       .setStrokeStyle(2, 0xff8888, 0.8)
       .setInteractive({ useHandCursor: true });
-    const btnTxt = this.scene.add.text(btnX, 50, '模拟战斗', {
+    const btnTxt = this.scene.add.text(btnX, 50 + TOP_BAR_H, '模拟战斗', {
       fontSize: '18px', color: '#ffffff', fontStyle: 'bold', padding: { top: 4 },
     }).setOrigin(0.5);
 
@@ -483,7 +483,7 @@ export class MilitarySystem {
 
   createCloseButton() {
     const { width } = this.scene.scale;
-    const closeBtn = this.scene.add.container(width - 50, 50);
+    const closeBtn = this.scene.add.container(width - 50, 50 + TOP_BAR_H);
     const closeBg = this.scene.add.circle(0, 0, 25, 0xff0000, 0.8);
     const closeText = this.scene.add.text(0, 0, '×', {
       fontSize: '36px', color: '#ffffff', fontStyle: 'bold', padding: { top: 2 }

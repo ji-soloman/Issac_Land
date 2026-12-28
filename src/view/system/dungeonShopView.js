@@ -1,7 +1,7 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { DUNGEON_SHOP } from '../../data/dungeon_shop.js';
 import { ITEM, ITEM_CATEGORY, getItemPropertyLines } from '../../data/item.js';
-import { game } from '../../system/function.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 import { saveSystem } from '../../system/saveSystem.js';
 
 const DEPTH = 1800;          // 和副本选关界面同一层级（两者不会同时打开）
@@ -278,7 +278,7 @@ export class DungeonShopView {
       this.root.add(this.scene.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.45));
     }
 
-    this.root.add(this.scene.add.text(40, 42, '副本商店', {
+    this.root.add(this.scene.add.text(40, 42 + TOP_BAR_H, '副本商店', {
       fontSize: '30px', color: '#ffcc00', fontStyle: 'bold', fontFamily: 'serif',
       stroke: '#3a2000', strokeThickness: 4, padding: { top: 6 },
     }).setOrigin(0, 0.5));
@@ -294,7 +294,7 @@ export class DungeonShopView {
     // 商品区域
     // 页签在上方紧贴商品区域，商品区域是米色底板
     const tabH = 44;
-    const top = 96 + tabH, bottom = height - 30, marginX = 60;
+    const top = 96 + TOP_BAR_H + tabH, bottom = height - 30, marginX = 60;
     this._area = { x: marginX, y: top, w: width - marginX * 2, h: bottom - top };
     this.root.add(this.scene.add.rectangle(this._area.x, this._area.y, this._area.w, this._area.h, PANEL_BG, 0.97)
       .setOrigin(0, 0).setStrokeStyle(3, PANEL_STROKE, 1));
@@ -315,7 +315,7 @@ export class DungeonShopView {
   /** 关闭按钮（共用学派素材，缺失时文字按钮），返回按钮占用的宽度，供右上角布局用 */
   _buildCloseButton(width) {
     if (this.scene.textures.exists(CLOSE_KEY)) {
-      const closeBtn = this.scene.add.image(width, 0, CLOSE_KEY).setOrigin(1, 0);
+      const closeBtn = this.scene.add.image(width, TOP_BAR_H, CLOSE_KEY).setOrigin(1, 0);
       closeBtn.setScale(60 / closeBtn.height);
       closeBtn.setInteractive({ useHandCursor: true });
       closeBtn.on('pointerover', () => closeBtn.setAlpha(0.85));
@@ -324,7 +324,7 @@ export class DungeonShopView {
       this.root.add(closeBtn);
       return closeBtn.displayWidth;
     }
-    const closeBtn = this.scene.add.text(width - 50, 40, '退出', {
+    const closeBtn = this.scene.add.text(width - 50, 40 + TOP_BAR_H, '退出', {
       fontSize: '20px', backgroundColor: '#cc0000', color: '#ffffff', padding: { x: 10, y: 5, top: 4 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     closeBtn.on('pointerdown', () => this.close());
@@ -337,7 +337,7 @@ export class DungeonShopView {
     const c = this.currencyContainer;
     c.removeAll(true);
     const right = this._currencyRight;
-    const y = 42;
+    const y = 42 + TOP_BAR_H;
     const name = ITEM[CURRENCY_ID]?.name ?? '远古遗物';
     const txt = this.scene.add.text(right, y, `${name} ×${ownedCount(this.saveData, CURRENCY_ID)}`, {
       fontSize: '20px', color: '#f0e6cc', fontStyle: 'bold', padding: { top: 4 },

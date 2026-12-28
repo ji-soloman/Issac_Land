@@ -1,6 +1,7 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { BattleSystem } from './battleSystem.js';
+import { TOP_BAR_H } from '../../system/function.js';
 import { TroopTooltip } from './dungeonSelector.js';
 
 const DEPTH = 1800;
@@ -44,19 +45,19 @@ export class SimBattleSelector {
     const bg = this.scene.add.rectangle(width / 2, height / 2, width, height, BG_COLOR, 0.97);
     this.root.add(bg);
 
-    this.root.add(this.scene.add.text(width / 2, 34, '模拟战斗 · 选择参战兵组', {
+    this.root.add(this.scene.add.text(width / 2, 34 + TOP_BAR_H, '模拟战斗 · 选择参战兵组', {
       fontSize: '24px', color: '#f0e6cc', fontStyle: 'bold', fontFamily: 'serif', padding: { top: 4 },
     }).setOrigin(0.5));
 
-    this.hintText = this.scene.add.text(width / 2, 66, `已选择 0 / ${MAX_PICK}`, {
+    this.hintText = this.scene.add.text(width / 2, 66 + TOP_BAR_H, `已选择 0 / ${MAX_PICK}`, {
       fontSize: '15px', color: '#b8963e', padding: { top: 4 },
     }).setOrigin(0.5);
     this.root.add(this.hintText);
 
     // 关闭按钮
-    const closeHit = this.scene.add.circle(width - 44, 34, 20, 0, 0)
+    const closeHit = this.scene.add.circle(width - 44, 34 + TOP_BAR_H, 20, 0, 0)
       .setInteractive({ useHandCursor: true });
-    const closeTxt = this.scene.add.text(width - 44, 34, '✕', {
+    const closeTxt = this.scene.add.text(width - 44, 34 + TOP_BAR_H, '✕', {
       fontSize: '26px', color: '#ff4444', fontStyle: 'bold', padding: { top: 4 },
     }).setOrigin(0.5);
     closeHit.on('pointerdown', () => this.destroy());
@@ -73,7 +74,7 @@ export class SimBattleSelector {
     const cardW = 130, cardH = 150, gap = 16;
     const cols  = Math.max(1, Math.floor((width - 100) / (cardW + gap)));
     const startX = (width - (cols * cardW + (cols - 1) * gap)) / 2 + cardW / 2;
-    const startY = 110;
+    const startY = 110 + TOP_BAR_H;
 
     this._cardMap = new Map(); // soldierId -> { bg, ... }
 

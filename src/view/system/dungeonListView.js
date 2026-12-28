@@ -5,7 +5,7 @@ import {
   DungeonSelector, getDungeonLockReason, getDungeonChallengeBlockReason, getDungeonTurnLimit, getDungeonChallengedThisTurn,
 } from './dungeonSelector.js';
 import { DungeonShopView } from './dungeonShopView.js';
-import { game } from '../../system/function.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 
 const DEPTH = 1800;
 const BG_COLOR = 0x0d0d1a;
@@ -174,12 +174,12 @@ export class DungeonListView {
   /** 标题牌（assets/ui_dungeon/header.png）：纯装饰，只按目标高度等比缩放，素材缺失则退回文字标题 */
   _buildHeader() {
     if (this.scene.textures.exists(HEADER_KEY)) {
-      const header = this.scene.add.image(0, 0, HEADER_KEY).setOrigin(0, 0);
+      const header = this.scene.add.image(0, TOP_BAR_H, HEADER_KEY).setOrigin(0, 0);
       header.setScale(84 / header.height);
       this.root.add(header);
       return;
     }
-    this.root.add(this.scene.add.text(24, 30, '副本', {
+    this.root.add(this.scene.add.text(24, 30 + TOP_BAR_H, '副本', {
       fontSize: '28px', color: '#f0e6cc', fontStyle: 'bold', fontFamily: 'serif', padding: { top: 4 },
     }));
   }
@@ -190,7 +190,7 @@ export class DungeonListView {
    */
   _buildCloseButton(width) {
     if (this.scene.textures.exists(CLOSE_KEY)) {
-      const closeBtn = this.scene.add.image(width, 0, CLOSE_KEY).setOrigin(1, 0);
+      const closeBtn = this.scene.add.image(width, TOP_BAR_H, CLOSE_KEY).setOrigin(1, 0);
       closeBtn.setScale(60 / closeBtn.height);
       closeBtn.setInteractive({ useHandCursor: true });
       closeBtn.on('pointerover', () => closeBtn.setAlpha(0.85));
@@ -199,7 +199,7 @@ export class DungeonListView {
       this.root.add(closeBtn);
       return closeBtn.displayWidth;
     }
-    const closeBtn = this.scene.add.text(width - 50, 40, '退出', {
+    const closeBtn = this.scene.add.text(width - 50, 40 + TOP_BAR_H, '退出', {
       fontSize: '20px', backgroundColor: '#cc0000', color: '#ffffff', padding: { x: 10, y: 5, top: 4 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     closeBtn.on('pointerdown', () => this.destroy());
@@ -209,7 +209,7 @@ export class DungeonListView {
 
   /** 右上角「副本商店」按钮（右边缘对齐到 right），点击进入副本商店 */
   _buildShopButton(right) {
-    const BW = 140, BH = 40, cx = right - BW / 2, cy = 34;
+    const BW = 140, BH = 40, cx = right - BW / 2, cy = 34 + TOP_BAR_H;
     let btn;
     if (this.scene.textures.exists('common_btn')) {
       btn = this.scene.add.image(cx, cy, 'common_btn').setDisplaySize(BW, BH);
@@ -244,7 +244,7 @@ export class DungeonListView {
     const { width, height } = this.scene.scale;
 
     // 三栏布局：左栏大图 | 中栏列表 | 右栏详情
-    const top = 110;
+    const top = 110 + TOP_BAR_H;
     const bottom = height - 30;
     const margin = 40, gap = 24;
 

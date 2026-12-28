@@ -10,7 +10,7 @@ import { MILITARY_TRANSLATE } from '../../data/military_translate.js';
 import { MILITARY_TERM } from '../../data/military_term.js';
 import { MILITARY_BUFF } from '../../data/military_buff.js';
 import { get } from '../../system/i18n.js';
-import { game } from '../../system/function.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 import { TECH_TREE } from '../../data/tech_tree.js';
 import { applyRaceCostModsDetailed, applyRaceUpgradeMods } from '../../data/race.js';
 import { ITEM, ITEM_ORDER } from '../../data/item.js';
@@ -35,7 +35,7 @@ export class MilitaryUnitViewer {
       cardHeight: 200,
       spacing: 20,
       sideMargin: 80,
-      topMargin: 120
+      topMargin: 120 + TOP_BAR_H
     };
 
     this.create();
@@ -53,7 +53,7 @@ export class MilitaryUnitViewer {
     this.mainContainer.add(bg);
 
     // 标题
-    this.titleText = this.scene.add.text(width / 2, 40, this.title, {
+    this.titleText = this.scene.add.text(width / 2, 40 + TOP_BAR_H, this.title, {
       fontSize: '32px',
       color: '#ffffff',
       fontStyle: 'bold',
@@ -79,7 +79,7 @@ export class MilitaryUnitViewer {
 
   createCloseButton() {
     const { width } = this.scene.scale;
-    const closeBtn = this.scene.add.text(width - 50, 40, '退出', {
+    const closeBtn = this.scene.add.text(width - 50, 40 + TOP_BAR_H, '退出', {
       fontSize: '20px', backgroundColor: '#cc0000', padding: { x: 10, y: 5 }
     })
       .setOrigin(0.5)
@@ -93,7 +93,7 @@ export class MilitaryUnitViewer {
 
   createGlossaryButton() {
     // 当前军队按钮
-    const myArmyBtn = this.scene.add.text(100, 80, '兵力表', {
+    const myArmyBtn = this.scene.add.text(100, 80 + TOP_BAR_H, '兵力表', {
       fontSize: '20px',
       color: '#ffffff',
       backgroundColor: '#229944',
@@ -110,7 +110,7 @@ export class MilitaryUnitViewer {
     });
 
     // 兵种图鉴按钮
-    const glossaryBtn = this.scene.add.text(250, 80, '兵种图鉴', {
+    const glossaryBtn = this.scene.add.text(250, 80 + TOP_BAR_H, '兵种图鉴', {
       fontSize: '20px',
       color: '#ffffff',
       backgroundColor: '#3366cc',
@@ -540,7 +540,7 @@ export class MilitarySkillViewer {
       cardHeight: 200,
       spacing: 20,
       sideMargin: 80,
-      topMargin: 120,
+      topMargin: 120 + TOP_BAR_H,
       bottomMargin: 40,
       scrollBarWidth: 10,
     };
@@ -564,7 +564,7 @@ export class MilitarySkillViewer {
     this.mainContainer.add(bg);
 
     // 标题
-    this.titleText = this.scene.add.text(width / 2, 40, this.title, {
+    this.titleText = this.scene.add.text(width / 2, 40 + TOP_BAR_H, this.title, {
       fontSize: '32px',
       color: '#ffffff',
       fontStyle: 'bold',
@@ -588,7 +588,7 @@ export class MilitarySkillViewer {
 
   createCloseButton() {
     const { width } = this.scene.scale;
-    const closeBtn = this.scene.add.text(width - 50, 40, '退出', {
+    const closeBtn = this.scene.add.text(width - 50, 40 + TOP_BAR_H, '退出', {
       fontSize: '20px', backgroundColor: '#cc0000', padding: { x: 10, y: 5 }
     })
       .setOrigin(0.5)
@@ -1133,17 +1133,18 @@ class UnitDetailPage {
     this.overlay = this.scene.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.82)
       .setDepth(DETAIL_DEPTH).setInteractive();
 
-    // 根容器
-    this.root = this.scene.add.container(width / 2, height / 2).setDepth(DETAIL_DEPTH + 1);
+    // 根容器：放在"屏幕去掉顶部资源条"那块区域的中心，下面所有布局的高度都按这块区域算（_h）
+    const areaH = height - TOP_BAR_H;
+    this.root = this.scene.add.container(width / 2, TOP_BAR_H + areaH / 2).setDepth(DETAIL_DEPTH + 1);
 
-    // 全屏背景（参考图羊皮纸色调）
-    const bg = this.scene.add.rectangle(0, 0, width, height, 0xf0e6cc, 0.97);
+    // 全屏背景（参考图羊皮纸色调）：仍然铺满整个屏幕（中心相对根容器上移 TOP_BAR_H / 2）
+    const bg = this.scene.add.rectangle(0, -TOP_BAR_H / 2, width, height, 0xf0e6cc, 0.97);
     this.root.add(bg);
 
     // 背景图片（Phaser image，cover居中，不遮挡Canvas内容）
     // 需要在 gameScene.preload 中加载 'military_bg'
     if (this.scene.textures.exists('military_bg')) {
-      const bgImg = this.scene.add.image(0, 0, 'military_bg');
+      const bgImg = this.scene.add.image(0, -TOP_BAR_H / 2, 'military_bg');
       const scaleX = width / bgImg.width;
       const scaleY = height / bgImg.height;
       bgImg.setScale(Math.max(scaleX, scaleY)).setOrigin(0.5);
@@ -1154,14 +1155,14 @@ class UnitDetailPage {
     const IMG_W = width * 0.30;
     const TAB_W = 72;
     const INFO_W = width - IMG_W - TAB_W;
-    this._w = width; this._h = height;
+    this._w = width; this._h = areaH;
     this._IMG_W = IMG_W; this._INFO_W = INFO_W; this._TAB_W = TAB_W;
 
     // 左侧图片（常驻）
-    this._buildImagePanel(IMG_W, height);
+    this._buildImagePanel(IMG_W, areaH);
 
     // 右侧 tab 条
-    this._buildTabBar(IMG_W, TAB_W, height);
+    this._buildTabBar(IMG_W, TAB_W, areaH);
 
     // 中间信息区容器（可切换）
     const infoX = -width / 2 + IMG_W + INFO_W / 2;
@@ -1170,7 +1171,7 @@ class UnitDetailPage {
     this._renderInfoTab();
 
     // 右上角关闭按钮
-    this._buildCloseBtn(width, height);
+    this._buildCloseBtn(width, areaH);
 
     // 淡入
     this.root.setAlpha(0);
@@ -1311,6 +1312,7 @@ class UnitDetailPage {
         obj.iconObj.node.src = `assets/military/ui/${t}_${active ? 'select' : 'unselect'}.png`;
       }
     }
+    this._clearUpgradeScroll();
     this._infoContainer.removeAll(true);
     if (tab === 'info') this._renderInfoTab();
     else if (tab === 'equip') this._renderEquipTab();
@@ -2134,9 +2136,19 @@ class UnitDetailPage {
         skills.push({ key: up.skill, owned: !!(soldier?.learnedSkills?.[up.skill] || soldier?.ability?.[up.skill]) });
       }
     }
+    // 区域加成：远程类兵组升级时酸毒攻击额外 +N（已建成区域的 effect.normal.ranged_upgrade_acid，如羽蛇神庙 +1）
+    const regionRules = [];
+    if (this.template?.type === 'ranged') {
+      const acid = game.getRegionNormalSum(this.saveData, 'ranged_upgrade_acid');
+      if (acid.total > 0) {
+        add('acid_attack', acid.total);
+        const names = [...new Set(acid.parts.map(p => p.source))].join('、');
+        regionRules.push({ name: names, info: `远程类兵组升级时酸毒攻击额外+${acid.total}` });
+      }
+    }
     // 种族 / 子种族的升级规则：额外属性、属性转移（如石灵：升级的生命改为一半加到护甲上）
     const race = applyRaceUpgradeMods(stats, this.saveData?.race, this.saveData?.subRace, this.template?.type);
-    return { stats: race.stats, skills, raceRules: race.applied };
+    return { stats: race.stats, skills, raceRules: [...race.applied, ...regionRules] };
   }
 
   /** 颜色字符串 '#rrggbb' → 0xrrggbb（Phaser 图形用） */
@@ -2171,8 +2183,9 @@ class UnitDetailPage {
    * 返回 [背景, 文字]，调用方自己 add 进容器
    */
   _makeCanvasBtn(x, y, w, h, label, style, onClick, fontSize = 17) {
-    const fill = style === 'primary' ? 0x2b4878 : 0xa8a090;
-    const stroke = style === 'primary' ? 0x1a2d50 : 0x8a826e;
+    // primary 蓝底；danger 红底（如【遣散】）；gray 灰底不可点；其他（cancel）灰底可点
+    const fill = style === 'primary' ? 0x2b4878 : style === 'danger' ? 0xc0392b : 0xa8a090;
+    const stroke = style === 'primary' ? 0x1a2d50 : style === 'danger' ? 0x8e2a1f : 0x8a826e;
     const g = this.scene.add.graphics();
     g.fillStyle(fill, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, 6);
     g.lineStyle(2, stroke, 1).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 6);
@@ -2198,26 +2211,37 @@ class UnitDetailPage {
   }
 
   _renderUpgradeTab() {
-    const c = this._infoContainer;
+    this._clearUpgradeScroll();
+    const root = this._infoContainer;
     const soldier = this._getSoldier();
     if (!soldier) {
-      c.add(this.scene.add.text(0, 0, '找不到这个兵组的数据', {
+      root.add(this.scene.add.text(0, 0, '找不到这个兵组的数据', {
         fontSize: '16px', color: '#8a7a5a', padding: { top: 4 },
       }).setOrigin(0.5));
       return;
     }
-    // 还没到开放升级的时代：只显示提示
+    // 底部固定区（不随内容滚动，保证一定在屏幕里）：从下往上依次是【遣散】、【升级】、升级消耗
+    const H2 = this._h / 2;
+    const DISMISS_Y = H2 - 46;
+    const UP_Y = DISMISS_Y - 56;
+    const COST_Y = UP_Y - 40;
+    this._addDismissButton(root, soldier, DISMISS_Y);
+
+    // 还没到开放升级的时代：只显示提示（遣散照常可用）
     if (!this._isUpgradeUnlocked()) {
       const eraName = ERA[UnitDetailPage.UPGRADE_UNLOCK_ERA]?.name ?? '';
-      c.add(this._sectionTitle('兵组升级', -this._h / 2 + 20));
-      c.add(this.scene.add.text(0, -40, '🔒', {
+      root.add(this._sectionTitle('兵组升级', -this._h / 2 + 20));
+      root.add(this.scene.add.text(0, -40, '🔒', {
         fontSize: '40px', padding: { top: 6 },
       }).setOrigin(0.5));
-      c.add(this.scene.add.text(0, 16, `进入【${eraName}】后解锁兵组升级`, {
+      root.add(this.scene.add.text(0, 16, `进入【${eraName}】后解锁兵组升级`, {
         fontSize: '18px', color: '#6b4c1e', fontStyle: 'bold', padding: { top: 4 },
       }).setOrigin(0.5));
       return;
     }
+    // 可滚动的内容区：等级 / 升级倾向 / 辅助材料 / 本次升级效果，太长时鼠标滚轮上下滚动
+    const c = this.scene.add.container(0, 0);
+    root.addAt(c, 0);
     // 升级倾向 / 已放入的材料：切换页签、重新渲染时保留，升级完成后清空
     this._upgradeState ??= { focus: 'physical', materials: [] };
     const state = this._upgradeState;
@@ -2364,28 +2388,170 @@ class UnitDetailPage {
     });
     y += 6;
 
-    // ── 升级消耗（到上限后不显示）──
+    // ── 滚动：内容超出可视区（底部固定区上方）时用鼠标滚轮滚动 ──
+    const viewTop = -H2 + 10;
+    const viewBottom = COST_Y - 22;
+    this._setupUpgradeScroll(c, viewTop, viewBottom, y + 10);
+
+    // ── 升级消耗（到上限后不显示，固定区）──
     if (!atCap) {
       const have = Number(this.saveData?.resource?.wealth) || 0;
       const parts = [
         ['升级消耗：', { fontSize: '15px', color: '#6b4c1e' }],
         [`财富 ×${cost.wealth}`, { fontSize: '15px', color: affordable ? '#2c1a00' : '#c0392b', fontStyle: 'bold' }],
         [`（当前 ${have}）`, { fontSize: '12px', color: '#9a8a6a' }],
-      ].map(([s, st]) => txt(0, y + 12, s, st, 0, 0.5));
+      ].map(([s, st]) => {
+        const t = this.scene.add.text(0, COST_Y, s, { padding: { top: 4 }, ...st }).setOrigin(0, 0.5);
+        root.add(t);
+        return t;
+      });
       const total = parts.reduce((sum, t) => sum + t.width, 0);
       let px = -total / 2;
       parts.forEach(t => { t.setX(px); px += t.width; });
-      y += 30;
     }
 
-    // ── 升级按钮 ──
+    // ── 升级按钮（固定区）──
     const canUp = !atCap && affordable;
     const label = atCap ? '已达等级上限' : (affordable ? `升级到 Lv.${level + 1}` : '财富不足');
-    c.add(this._makeCanvasBtn(0, y + 22, 200, 44, label, canUp ? 'primary' : 'gray', () => this._confirmUpgrade()));
+    root.add(this._makeCanvasBtn(0, UP_Y, 200, 44, label, canUp ? 'primary' : 'gray', () => this._confirmUpgrade()));
+  }
+
+  /**
+   * 升级页内容区的滚动：内容高度超过 [viewTop, viewBottom] 时加遮罩 + 鼠标滚轮滚动 + 右侧滚动条。
+   * 坐标都是 _infoContainer 里的本地坐标（root 在屏幕中心，_infoContainer 只在 x 方向偏移）。
+   */
+  _setupUpgradeScroll(c, viewTop, viewBottom, contentBottom) {
+    const viewH = viewBottom - viewTop;
+    const maxScroll = Math.max(0, contentBottom - viewBottom);
+    if (maxScroll <= 0 || viewH <= 0) return;
+
+    const { width, height } = this.scene.scale;
+    const info = this._infoContainer;
+    const worldX = width / 2 + info.x;          // _infoContainer 中心的屏幕 x
+    const worldTop = this.root.y + viewTop;       // 根容器中心的屏幕 y + 本地坐标
+    const W = this._INFO_W;
+    const g = this.scene.make.graphics({ x: 0, y: 0, add: false });
+    g.fillStyle(0xffffff).fillRect(worldX - W / 2, worldTop, W, viewH);
+    c.setMask(g.createGeometryMask());
+    this._upScroll = { maskGfx: g, handler: null };
+
+    // 滚动条
+    const trackX = W / 2 - 14;
+    const track = this.scene.add.rectangle(trackX, viewTop + viewH / 2, 4, viewH, 0x8a6a2a, 0.2);
+    const thumbH = Math.max(30, viewH * viewH / (viewH + maxScroll));
+    const thumb = this.scene.add.rectangle(trackX, viewTop + thumbH / 2, 4, thumbH, 0xb8963e, 0.9);
+    info.add([track, thumb]);
+
+    let scrollY = 0;
+    const setScroll = (v) => {
+      scrollY = Math.max(0, Math.min(maxScroll, v));
+      c.setY(-scrollY);
+      thumb.setY(viewTop + thumbH / 2 + (viewH - thumbH) * (scrollY / maxScroll));
+    };
+    const handler = (ptr, objs, dx, dy) => {
+      if (this._destroyed || this.currentTab !== 'equip' || !c.active) return;
+      // 只在信息区范围内滚动（不影响别的弹窗）
+      if (Math.abs(ptr.x - worldX) > W / 2 || ptr.y < worldTop || ptr.y > worldTop + viewH) return;
+      if (this._upModal) return; // 弹窗打开时不滚动
+      setScroll(scrollY + dy * 0.5);
+    };
+    this.scene.input.on('wheel', handler);
+    this._upScroll.handler = handler;
+  }
+
+  /** 清理升级页的滚轮监听 / 遮罩（重绘、切页签、关闭详情页时调用） */
+  _clearUpgradeScroll() {
+    if (!this._upScroll) return;
+    if (this._upScroll.handler) this.scene.input.off('wheel', this._upScroll.handler);
+    this._upScroll.maskGfx?.destroy();
+    this._upScroll = null;
+  }
+
+  // ── 遣散 ───────────────────────────────────────
+  // 遣散后兵组直接移除，不返还人口；返还财富 = 5 ×（等级 - 1）：Lv.1 不返还，Lv.2 返还 5，Lv.3 返还 10，Lv.4 返还 15……
+  static DISMISS_WEALTH_STEP = 5;
+
+  _getDismissRefund(level) {
+    return UnitDetailPage.DISMISS_WEALTH_STEP * Math.max(0, (level ?? 1) - 1);
+  }
+
+  /**
+   * 不能遣散的原因（可以遣散返回 null）：兵组身上还有任务时不能遣散——
+   *   · 行动中（currentStatus，例如探索地形 / 探索周边 / 开拓远方 / 征集资源）
+   *   · 本回合行动列表里有它的任务（例如学派学习技能，行动条目里写的 soldier / soldierId 是它）
+   *   · 驻扎在地图格点上（格点的 soldier 是它，例如停在野地上的移民星舟）
+   */
+  _getDismissBlockReason(soldier, id = this.unitData?.id) {
+    if (!soldier) return '找不到兵组';
+    if (soldier.currentStatus) return '行动中，无法遣散';
+    const lists = this.saveData?.actionList ?? {};
+    for (const group of Object.values(lists)) {
+      for (const a of Object.values(group ?? {})) {
+        if (a && (a.soldier === id || a.soldierId === id)) return '执行任务中，无法遣散';
+      }
+    }
+    for (const g of Object.values(this.saveData?.map?.grids ?? {})) {
+      if (g?.soldier === id) return '驻扎中，无法遣散';
+    }
+    return null;
+  }
+
+  /** 升级页底部的红底白字【遣散】按钮；有任务的兵组按钮置灰并显示原因 */
+  _addDismissButton(root, soldier, y) {
+    const block = this._getDismissBlockReason(soldier);
+    root.add(this._makeCanvasBtn(0, y, 200, 44, block ?? '遣散', block ? 'gray' : 'danger',
+      () => this._confirmDismiss(), block ? 15 : 17));
+  }
+
+  _confirmDismiss() {
+    const soldier = this._getSoldier();
+    if (this._getDismissBlockReason(soldier)) return;
+    const refund = this._getDismissRefund(soldier.level ?? 1);
+    const W = 380, H = 220;
+    const { panel, close } = this._openUpgradeModal(W, H);
+    const line = (y, s, style) => panel.add(this.scene.add.text(0, y, s, {
+      fontSize: '15px', color: '#2c1a00', align: 'center', padding: { top: 4 },
+      wordWrap: { width: W - 40, useAdvancedWrap: true }, ...style,
+    }).setOrigin(0.5));
+    line(-H / 2 + 26, '遣散兵组', { fontSize: '18px', fontStyle: 'bold' });
+    line(-36, `${this.template?.name ?? ''} Lv.${soldier.level ?? 1}`, { fontStyle: 'bold' });
+    line(-8, refund > 0 ? `遣散后不返还人口，将返还${refund}财富` : '遣散后不返还人口', { color: '#8a3a1e' });
+    line(20, '是否确认遣返？');
+    panel.add(this._makeCanvasBtn(-70, H / 2 - 36, 120, 40, '确认', 'danger', () => { close(); this._doDismiss(); }, 16));
+    panel.add(this._makeCanvasBtn(70, H / 2 - 36, 120, 40, '取消', 'cancel', close, 16));
+  }
+
+  _doDismiss() {
+    const id = this.unitData?.id;
+    const soldier = this._getSoldier();
+    // 弹窗期间状态可能变化，再校验一次
+    const block = this._getDismissBlockReason(soldier, id);
+    if (block) { game.showTips(this.scene, block); this._rerenderUpgradeTab(); return; }
+    const refund = this._getDismissRefund(soldier.level ?? 1);
+    const name = this.template?.name ?? '兵组';
+
+    delete this.saveData.military[id];
+    // 地图上驻扎着这个兵组的格点（例如移民星舟停留的野地）清掉 soldier 字段，格点本身保留
+    for (const g of Object.values(this.saveData.map?.grids ?? {})) {
+      if (g?.soldier === id) delete g.soldier;
+    }
+    if (refund > 0) {
+      const res = this.saveData.resource ?? (this.saveData.resource = {});
+      res.wealth = (Number(res.wealth) || 0) + refund;
+    }
+
+    saveSystem.save();
+    this.scene.topInfoBar?.refresh?.();
+    this.scene.mapView?.refreshMap?.(this.saveData.map);
+    game.showTips(this.scene, refund > 0 ? `已遣散${name}，返还${refund}财富` : `已遣散${name}`);
+    this.destroy();
+    // 兵力表监听这个事件重新绘制卡片（同升级后的刷新）
+    this.scene.events.emit('soldier_upgraded', id);
   }
 
   _rerenderUpgradeTab() {
     if (this._destroyed || this.currentTab !== 'equip') return;
+    this._clearUpgradeScroll();
     this._infoContainer.removeAll(true);
     this._renderEquipTab();
   }
@@ -3252,6 +3418,7 @@ class UnitDetailPage {
     this._closeSkillSwapPanel();
     this._closeAllStatsPanel();
     this._closeUpgradeModal();
+    this._clearUpgradeScroll();
     this._destroyed = true;
     this._hideTip();
     this.scene.tweens.add({

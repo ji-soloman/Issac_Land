@@ -49,6 +49,8 @@ export const ACADEMY_SKILL = {
           1: ['nomad_fight_lv1_1'],
           2: ['nomad_fight_lv2_1'],
           3: ['nomad_fight_lv3_1'],
+          4: ['nomad_fight_lv4_1'],
+          5: ['nomad_fight_lv5_1'],
         }
       },
       2: {

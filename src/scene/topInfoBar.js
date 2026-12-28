@@ -8,9 +8,15 @@ import { Settings } from '../view/settings.js';
 export class TopInfoBar {
   constructor(scene) {
     this.scene = scene;
+    // 顶部资源条 + 下面一小行行动数量：常驻在界面最上方，科技树、军事行动、副本、商店、打造等界面（depth ≤ 1800）
+    // 打开时也能看到，这些界面都把顶部 TOP_BAR_H 让给资源条（见 function.js）；进入战斗时由 BattleSystem 隐藏
     this.container = this.scene.add.container(0, 0);
-    this.container.setDepth(1000);
+    this.container.setDepth(1900);
     this.container.setScrollFactor(0);
+    // 右侧时代任务面板：维持原来的层级（1000），不随顶部条一起提高
+    this.missionContainer = this.scene.add.container(0, 0);
+    this.missionContainer.setDepth(1000);
+    this.missionContainer.setScrollFactor(0);
 
     this.resources = ['wealth', 'culture', 'food', 'mine', 'magic', 'population'];
     this.resourceTexts = {};
@@ -23,7 +29,7 @@ export class TopInfoBar {
   // 初始化悬浮窗
   initTooltip() {
     this.tooltip = this.scene.add.container(0, 0);
-    this.tooltip.setDepth(1001);
+    this.tooltip.setDepth(1901);
     this.tooltip.setScrollFactor(0);
     this.tooltip.setVisible(false);
 
@@ -154,6 +160,18 @@ export class TopInfoBar {
 
     this.container.add([this.eraText, this.turnValueText, this.turnLabelText, this.settingsBtn]);
 
+    // ================== 资源条左下方：行动数量（军 已用/上限　民 已用/上限）==================
+    const actBg = this.scene.add.graphics();
+    actBg.fillStyle(0x000000, 0.5).fillRoundedRect(0, startY + 20, 170, 24, { tl: 0, tr: 0, bl: 0, br: 10 });
+    this.actionText = this.scene.add.text(12, startY + 32, '', {
+      fontSize: '14px', color: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold', padding: { top: 2 },
+    }).setOrigin(0, 0.5);
+    this.container.add([actBg, this.actionText]);
+    this._actionBg = actBg;
+    // 行动条在很多地方增减（加入行动、回合结算清空…），这里定时检查一下，数字有变化才重绘
+    this._actionTimer = this.scene.time.addEvent({ delay: 250, loop: true, callback: () => this.refreshActionCount() });
+    this.refreshActionCount();
+
     this.initMissionPanel();
   }
 
@@ -185,13 +203,13 @@ export class TopInfoBar {
     const panelBg = this.scene.add.graphics();
     panelBg.fillStyle(0x000000, 0.5);
     panelBg.fillRoundedRect(x0, y0, W, H, 12);
-    this.container.add(panelBg);
+    this.missionContainer.add(panelBg);
 
     // 标题（进入哪个时代）
     this.missionTitle = this.scene.add.text(x0 + W / 2, y0 + HEADER_H / 2 + 2, '', {
       fontSize: '14px', color: '#d4af6a', fontFamily: 'Arial', fontStyle: 'bold', padding: { top: 2 },
     }).setOrigin(0.5, 0.5);
-    this.container.add(this.missionTitle);
+    this.missionContainer.add(this.missionTitle);
 
     // 滚动条（内容超出可视区域时才显示；可以拖动滑块，也可以点击轨道）
     const trackY = y0 + HEADER_H;
@@ -200,7 +218,7 @@ export class TopInfoBar {
     this.missionThumb = this.scene.add.rectangle(screenWidth - 7, trackY, 4, 20, 0xffffff, 0.6).setOrigin(0.5, 0);
     this.missionTrack.setVisible(false);
     this.missionThumb.setVisible(false);
-    this.container.add([this.missionTrack, this.missionThumb]);
+    this.missionContainer.add([this.missionTrack, this.missionThumb]);
 
     // 面板命中区：鼠标在面板上时挡住地图的滚轮缩放/拖拽，让滚轮只用来滚动任务
     const hit = this.scene.add.rectangle(x0, y0, W, H, 0xffffff, 0).setOrigin(0, 0).setInteractive();
@@ -212,7 +230,7 @@ export class TopInfoBar {
       }
     });
     hit.on('pointerout', () => { if (!this._missionDragging) this._releaseMissionMapLock(); });
-    this.container.add(hit);
+    this.missionContainer.add(hit);
 
     // 滚动条支持拖拽：拖动滑块按位置比例滚动（以行为单位吸附）；点击轨道直接跳到对应位置。
     // 滑块 / 轨道只有 4px 宽，命中区左右各放宽 6px 方便抓取；
@@ -221,8 +239,8 @@ export class TopInfoBar {
     this.missionTrack.setInteractive({ hitArea: grabHit(4, trackH), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
     this.missionThumb.setInteractive({ hitArea: grabHit(4, 20), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true, draggable: true });
     this.scene.input.setDraggable(this.missionThumb);
-    this.container.bringToTop(this.missionTrack);
-    this.container.bringToTop(this.missionThumb);
+    this.missionContainer.bringToTop(this.missionTrack);
+    this.missionContainer.bringToTop(this.missionThumb);
 
     // 指针的 y → 滚动位置（行下标）：thumbTopY 是滑块顶部要放到的 y
     const scrollToThumbTop = (thumbTopY) => {
@@ -402,7 +420,7 @@ export class TopInfoBar {
       const empty = this.scene.add.text(x0 + 20, areaTop + 4, '暂无任务', {
         fontSize: '14px', color: '#9a9a9a', fontFamily: 'Arial', padding: { top: 2 },
       }).setOrigin(0, 0);
-      this.container.add(empty);
+      this.missionContainer.add(empty);
       this.missionRowTexts.push(empty);
     }
 
@@ -416,7 +434,7 @@ export class TopInfoBar {
         ...this.missionTextStyle,
         color: r.done ? '#4cd964' : '#c8c8c8',   // 完成：绿色；未完成：灰白色
       }).setOrigin(0, 0);
-      this.container.add(t);
+      this.missionContainer.add(t);
       this.missionRowTexts.push(t);
     }
 
@@ -456,7 +474,34 @@ export class TopInfoBar {
     return this.scene.saveData.process;
   }
 
+  /** 显示 / 隐藏顶部资源条（战斗时隐藏，见 battleSystem.js）；右侧任务面板不受影响（本来就在战斗界面下面） */
+  setBarVisible(visible) {
+    this.container.setVisible(visible);
+    if (!visible) this.hideTooltip();
+  }
+
+  /** 刷新"军 X/Y　民 X/Y"：X = 本回合已用的行动数，Y = 行动上限（get.actionNum） */
+  refreshActionCount() {
+    const data = this.scene.saveData;
+    if (!this.actionText || !data) return;
+    let text = '';
+    try {
+      const max = get.actionNum(data);
+      const used = (k) => Object.keys(data.actionList?.[k] ?? {}).length;
+      text = `军 ${used('military')}/${max.military}　民 ${used('civil')}/${max.civil}`;
+    } catch (e) {
+      return;
+    }
+    if (text === this._actionTextCache) return;
+    this._actionTextCache = text;
+    this.actionText.setText(text);
+    // 底板宽度跟着文字走
+    const w = this.actionText.width + 26;
+    this._actionBg.clear().fillStyle(0x000000, 0.5).fillRoundedRect(0, 40, w, 24, { tl: 0, tr: 0, bl: 0, br: 10 });
+  }
+
   refresh() {
+    this.refreshActionCount();
     // 刷新左侧资源数值
     this.resources.forEach(res => {
       if (this.resourceTexts[res]) {
@@ -621,7 +666,9 @@ export class TopInfoBar {
     if (this._onMissionWheel) this.scene.input.off('wheel', this._onMissionWheel);
     this._releaseMissionMapLock();
     if (this._missionMeasure) this._missionMeasure.destroy();
+    this._actionTimer?.remove();
     this.container.destroy();
+    this.missionContainer.destroy();
     this.tooltip.destroy();
   }
 }

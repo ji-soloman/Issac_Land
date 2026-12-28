@@ -1,7 +1,7 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { FORGE_RECIPE } from '../../data/forge_recipe.js';
 import { ITEM, ITEM_ORDER, ITEM_MATERIAL_TYPE, getItemPropertyLines, getItemLevel, getItemMaterialType } from '../../data/item.js';
-import { game } from '../../system/function.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 import { saveSystem } from '../../system/saveSystem.js';
 import { ERA } from '../../data/era.js';
 
@@ -290,7 +290,7 @@ export class ForgeView {
       this.root.add(this.scene.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.45));
     }
 
-    this.root.add(this.scene.add.text(40, 42, '打造', {
+    this.root.add(this.scene.add.text(40, 42 + TOP_BAR_H, '打造', {
       fontSize: '30px', color: '#ffcc00', fontStyle: 'bold', fontFamily: 'serif',
       stroke: '#3a2000', strokeThickness: 4, padding: { top: 6 },
     }).setOrigin(0, 0.5));
@@ -302,7 +302,7 @@ export class ForgeView {
     this._renderResources();
 
     const tabH = 44;
-    const top = 96 + tabH, bottom = height - 30, marginX = 60;
+    const top = 96 + TOP_BAR_H + tabH, bottom = height - 30, marginX = 60;
     this._area = { x: marginX, y: top, w: width - marginX * 2, h: bottom - top };
     this.root.add(this.scene.add.rectangle(this._area.x, this._area.y, this._area.w, this._area.h, PANEL_BG, 0.97)
       .setOrigin(0, 0).setStrokeStyle(3, PANEL_STROKE, 1));
@@ -322,7 +322,7 @@ export class ForgeView {
 
   _buildCloseButton(width) {
     if (this.scene.textures.exists(CLOSE_KEY)) {
-      const closeBtn = this.scene.add.image(width, 0, CLOSE_KEY).setOrigin(1, 0);
+      const closeBtn = this.scene.add.image(width, TOP_BAR_H, CLOSE_KEY).setOrigin(1, 0);
       closeBtn.setScale(60 / closeBtn.height);
       closeBtn.setInteractive({ useHandCursor: true });
       closeBtn.on('pointerover', () => closeBtn.setAlpha(0.85));
@@ -331,7 +331,7 @@ export class ForgeView {
       this.root.add(closeBtn);
       return closeBtn.displayWidth;
     }
-    const closeBtn = this.scene.add.text(width - 50, 40, '退出', {
+    const closeBtn = this.scene.add.text(width - 50, 40 + TOP_BAR_H, '退出', {
       fontSize: '20px', backgroundColor: '#cc0000', color: '#ffffff', padding: { x: 10, y: 5, top: 4 },
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     closeBtn.on('pointerdown', () => this.close());
@@ -347,7 +347,7 @@ export class ForgeView {
     for (const r of Object.values(FORGE_RECIPE)) Object.keys(r.resource ?? {}).forEach(k => used.add(k));
     const order = ['food', 'mine', 'culture', 'magic', 'wealth'].filter(k => used.has(k));
     let right = this._resRight;
-    const y = 42;
+    const y = 42 + TOP_BAR_H;
     for (const res of order.reverse()) {
       const txt = this.scene.add.text(right, y, `${resOwned(this.saveData, res)}`, {
         fontSize: '20px', color: '#f0e6cc', fontStyle: 'bold', padding: { top: 4 },

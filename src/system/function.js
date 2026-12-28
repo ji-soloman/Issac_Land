@@ -23,6 +23,10 @@ export function isPermanentNormalKey(key) {
   return key === 'housing' || key.endsWith('_slot') || UNIT_POP_KEYS.includes(key);
 }
 
+// 顶部资源条的高度：全屏界面（军事行动、副本、商店、打造……）都把这一条留给常驻的资源条，
+// 布局时把可用区域当作"屏幕去掉顶部 TOP_BAR_H"来排（资源条下面那一小行行动数量不用单独让）
+export const TOP_BAR_H = 40;
+
 export const game = {
   addAction(type, name, config, callbacks = {}) {
     const saveData = saveSystem.currentSaveData;

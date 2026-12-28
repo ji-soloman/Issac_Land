@@ -1,6 +1,6 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
-import { ITEM, ITEM_ORDER, ITEM_CATEGORY, getItemPropertyLines } from '../../data/item.js';
-import { game } from '../../system/function.js';
+import { ITEM, ITEM_ORDER, ITEM_CATEGORY, ITEM_MATERIAL_TYPE, getItemPropertyLines, getItemMaterialType } from '../../data/item.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 import { get } from '../../system/i18n.js';
 import { saveSystem } from '../../system/saveSystem.js';
 
@@ -36,7 +36,8 @@ const TAB_HOVER     = 0x3a5c94;
  * （不含下方名称文字）显示 pointer 手型，点击弹出使用窗口——拉条选择使用数量
  * （最左 1 个，拖到最右 = 全部），确认后扣除道具并按 ITEM[id].use 获得对应资源。
  *
- * 右侧竖排一列分类页签（「全部」+ 当前有物品的 ITEM_CATEGORY 分类，配色同副本商店），点击切换分类。
+ * 右侧竖排一列分类页签（「全部」+ 全部 ITEM_CATEGORY 分类，常驻显示，没有物品的分类也显示；配色同副本商店），点击切换分类。
+ * 选中「物产资源」时，物品区域上方额外有一排具体类别按钮（全部 / 动物类 / 农作物类 / 矿物类 / 晶石类 / 文物类，见 ITEM_MATERIAL_TYPE）。
  *
  * 和 InfoSystem 保持同样的接口：构造即打开，close() 播放收起动画后关闭，destroy() 清理显示对象。
  */
@@ -46,6 +47,7 @@ export class PackageSystem {
     this.saveData = saveData;
     this._destroyed = false;
     this.tab = 'all';   // 当前分类页签：'all' 或 ITEM_CATEGORY 的 key（重建面板时保留）
+    this.matType = 'all'; // 「物产资源」页签里的具体类别：'all' 或 ITEM_MATERIAL_TYPE 的 key
     this._loadAndCreate();
   }
 
@@ -58,11 +60,9 @@ export class PackageSystem {
       .filter(e => isGm || e.count > 0);
   }
 
-  /** 右侧页签列表：「全部」+ 当前有物品的分类（按 ITEM_CATEGORY.order 排序）；没写 category 的物品只出现在「全部」里 */
-  _getTabs(entries) {
-    const used = new Set(entries.map(e => e.def?.category).filter(Boolean));
+  /** 右侧页签列表：「全部」+ 全部分类（常驻，按 ITEM_CATEGORY.order 排序）；没写 category 的物品只出现在「全部」里 */
+  _getTabs() {
     const cats = Object.entries(ITEM_CATEGORY)
-      .filter(([key]) => used.has(key))
       .sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0))
       .map(([key, def]) => ({ key, name: def.name }));
     return [{ key: 'all', name: '全部' }, ...cats];
@@ -72,6 +72,14 @@ export class PackageSystem {
   _switchTab(key) {
     if (key === this.tab) return;
     this.tab = key;
+    this.matType = 'all';
+    this._rebuild({ resetScroll: true });
+  }
+
+  /** 切换「物产资源」里的具体类别 */
+  _switchMatType(key) {
+    if (key === this.matType) return;
+    this.matType = key;
     this._rebuild({ resetScroll: true });
   }
 
@@ -105,10 +113,12 @@ export class PackageSystem {
 
   create(allEntries, opts = {}) {
     const { animate = true, scrollY = 0 } = opts;
-    // 分类页签：当前分类没有物品了（例如道具用完）就回到「全部」
-    const tabs = this._getTabs(allEntries);
+    // 分类页签常驻；「物产资源」再按具体类别（ITEM_MATERIAL_TYPE）筛选
+    const tabs = this._getTabs();
     if (!tabs.some(t => t.key === this.tab)) this.tab = 'all';
-    const entries = this.tab === 'all' ? allEntries : allEntries.filter(e => e.def?.category === this.tab);
+    const showMatTypes = this.tab === 'material';
+    let entries = this.tab === 'all' ? allEntries : allEntries.filter(e => e.def?.category === this.tab);
+    if (showMatTypes && this.matType !== 'all') entries = entries.filter(e => getItemMaterialType(e.id) === this.matType);
     const { width, height } = this.scene.scale;
     const centerX = width / 2;
     const centerY = height / 2;
@@ -121,7 +131,7 @@ export class PackageSystem {
 
     // 面板尺寸：避开底部栏（和 InfoSystem 同样的留白算法）
     const bottomMargin = Math.max(120, height / 6) + 5;
-    const topMargin = 20;
+    const topMargin = TOP_BAR_H + 10; // 顶部让给常驻的资源条
     const panelH = height - topMargin - bottomMargin;
     const panelW = Math.min(width * 0.8, 920);
     // InfoSystem 的图片是以屏幕中心为基准整体居中的，这里面板中心也取可用区域的中心
@@ -145,7 +155,9 @@ export class PackageSystem {
     // ====== 物品格子区域（可滚动）======
     const pad = 24;
     const areaLeft = -panelW / 2 + pad;
-    const areaTop = -panelH / 2 + 80;
+    const MAT_ROW_H = 44;   // 「物产资源」的具体类别按钮行高度
+    const matRowTop = -panelH / 2 + 80;
+    const areaTop = matRowTop + (showMatTypes ? MAT_ROW_H : 0);
     const areaBottom = panelH / 2 - 20;
     const areaH = areaBottom - areaTop;
     const scrollbarW = 8;
@@ -162,8 +174,33 @@ export class PackageSystem {
     this.contentContainer = this.scene.add.container(0, 0);
     this.container.add(this.contentContainer);
 
+    // 「物产资源」：物品区域上方的具体类别按钮（全部 / 动物类 / 农作物类 / …），选中的金米色、其余深蓝
+    if (showMatTypes) {
+      const types = [['all', '全部'], ...Object.entries(ITEM_MATERIAL_TYPE).map(([k, m]) => [k, m.name])];
+      const bw = 84, bh = 32, bg2 = 8;
+      const rowW = types.length * bw + (types.length - 1) * bg2;
+      let bx = areaLeft + (areaW - rowW) / 2 + bw / 2;
+      const by = matRowTop + bh / 2;
+      types.forEach(([key, name]) => {
+        const on = key === this.matType;
+        const r = this.scene.add.rectangle(bx, by, bw, bh, on ? TAB_ON : TAB_OFF, 1)
+          .setStrokeStyle(2, on ? PANEL_STROKE : BTN_BLUE_EDGE, 1);
+        const t = this.scene.add.text(bx, by, name, {
+          fontSize: '14px', color: on ? TEXT_MAIN : '#f0e6cc', fontStyle: 'bold', padding: { top: 3 },
+        }).setOrigin(0.5);
+        this.container.add([r, t]);
+        if (!on) {
+          r.setInteractive({ useHandCursor: true });
+          r.on('pointerover', () => r.setFillStyle(TAB_HOVER, 1));
+          r.on('pointerout', () => r.setFillStyle(TAB_OFF, 1));
+          r.on('pointerdown', () => this._switchMatType(key));
+        }
+        bx += bw + bg2;
+      });
+    }
+
     if (entries.length === 0) {
-      this.contentContainer.add(this.scene.add.text(areaLeft + areaW / 2, areaTop + areaH / 2 - 20, '仓库空空如也', {
+      this.contentContainer.add(this.scene.add.text(areaLeft + areaW / 2, areaTop + areaH / 2 - 20, this.tab === 'all' ? '仓库空空如也' : '暂无物品', {
         fontSize: '20px', color: '#888888', padding: { top: 6 },
       }).setOrigin(0.5));
     }
@@ -226,7 +263,7 @@ export class PackageSystem {
     // 选中的金米色、未选中的深蓝（和副本商店一致）；点击切换分类，回到顶部
     const tabX = panelW / 2 - pad - tabW / 2;
     tabs.forEach((tab, i) => {
-      const ty = areaTop + i * (tabH + tabGap) + tabH / 2;
+      const ty = matRowTop + i * (tabH + tabGap) + tabH / 2; // 页签位置固定，不随「物产资源」的类别按钮行下移
       const on = tab.key === this.tab;
       const tbg = this.scene.add.rectangle(tabX, ty, tabW, tabH, on ? TAB_ON : TAB_OFF, 1)
         .setStrokeStyle(2, on ? PANEL_STROKE : BTN_BLUE_EDGE, 1);

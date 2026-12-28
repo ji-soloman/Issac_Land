@@ -670,6 +670,9 @@ export class BattleSystem {
     this.overlay = this.scene.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.9)
       .setDepth(DEPTH).setInteractive();
     this.root = this.scene.add.container(0, 0).setDepth(DEPTH + 1);
+    // 战斗中不显示顶部常驻的资源条（topInfoBar），战斗结束销毁时再显示回来
+    this._topBarWasVisible = this.scene.topInfoBar?.container?.visible ?? false;
+    this.scene.topInfoBar?.setBarVisible?.(false);
 
     // 战场背景：优先用背景图，等比缩放撑满整个界面（可能会裁掉超出屏幕比例的部分，
     // 类似 CSS 的 background-size: cover），上下左右居中；素材缺失时退回纯色背景兜底。
@@ -3600,6 +3603,7 @@ export class BattleSystem {
     this._closeConfirmOverlay = null;
     this.root?.destroy(true);
     this.overlay?.destroy();
+    if (this._topBarWasVisible) this.scene.topInfoBar?.setBarVisible?.(true);
 
     // 战场清理完毕后再通知外部（例如重新打开副本选关界面）
     const cb = this.onExit;

@@ -677,7 +677,7 @@ export class GameScene extends Phaser.Scene {
     };
     addBtn(0, '进入下个回合（计入回合）', 0x27ae60, () => this.gmNextTurn(true));
     addBtn(1, '进入下个回合（不计入回合）', 0x2980b9, () => this.gmNextTurn(false));
-    addBtn(2, '调整都城图片（大小 / 偏移）', 0xd35400, () => this.toggleRegionImageAdjust());
+    addBtn(2, '调整特区图片（大小 / 偏移）', 0xd35400, () => this.toggleRegionImageAdjust());
 
     // 成为GM / 移除GM：切换 saveData.gm。GM 模式下仓库会显示全部物品（未拥有的数量为0）。
     // 按钮文字和颜色随当前 saveData.gm 状态切换。
@@ -1137,108 +1137,163 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * GM：调整都城图片（地图上区域立绘的大小和位置偏移）。
-   * 打开后：拖动地图上的都城图片 = 改偏移；鼠标悬浮在图片上滚轮 = 改缩放（也可以点面板里的按钮微调）；
-   * 品红色六边形是目标范围，黄 / 青框是图片边界。调好后点【复制参数】，粘贴到 region.js 对应区域的 map_image 里。
+   * GM：调整特区图片（区域立绘的大小和位置偏移）。
+   * 不需要地图上已经有这张图：打开一个单独的浮窗，里面画一小片六边形格子（中间 1 格 + 周围 6 格），
+   * 中间那一格上显示当前特区的立绘，按和地图完全相同的规则摆放（宽度 = 六边形宽度 × 缩放，
+   * 底边中心对齐六边形下顶点，再叠加 X / Y 偏移；左右两边和下方两条边之外的部分被切掉）。
+   * 可以用 ◀ ▶ 依次切换每个配置了 map_image 的特区；拖动 = 移动，滚轮 = 缩放，也可以点按钮微调。
+   * 参数直接改在 mapView 的微调表里，地图上已有的同款立绘会同步刷新；
+   * 调好后点【复制参数】，粘贴到 region.js 对应区域的 map_image 里。
    */
   toggleRegionImageAdjust() {
     if (this._regionAdjustPanel) { this._closeRegionImageAdjust(); return; }
-    this._closeGmItemPanel();   // 和发放道具面板在同一个位置，只开一个
+    this._closeGmItemPanel();   // 和发放道具面板只开一个
     const mv = this.mapView;
     if (!mv) return;
-    if (!mv.regionImages.length) {
-      game.showTips(this, '地图上没有都城图片可调整');
-      return;
-    }
+    const keys = Object.keys(REGION).filter(k => REGION[k]?.map_image && this.textures.exists(`region_map_${k}`));
+    if (keys.length === 0) { game.showTips(this, '没有配置了图片的特区'); return; }
 
-    const W = 300, H = 294, PAD = 10, MARGIN = 12;
-    const panel = this.add.container(0, 0).setDepth(901).setScrollFactor(0);
-    const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.7)
-      .setOrigin(0, 0).setStrokeStyle(1, 0xd35400, 0.9).setInteractive();
-    // 悬停在面板上时锁住地图的拖动/滚轮
-    bg.on('pointerover', () => { if (mv.interactionEnabled) { mv.disableInteraction(); this._regionPanelLocked = true; } });
-    bg.on('pointerout', () => { if (this._regionPanelLocked) { this._regionPanelLocked = false; mv.enableInteraction(); } });
-    panel.add(bg);
+    const { width, height } = this.scale;
+    const DEPTH = 2000;
+    const W = 600, H = 560, PAD = 16;
+    const cx = width / 2, cy = height / 2;
+    const overlay = this.add.rectangle(cx, cy, width, height, 0x000000, 0.6).setDepth(DEPTH).setInteractive().setScrollFactor(0);
+    const panel = this.add.container(cx, cy).setDepth(DEPTH + 1).setScrollFactor(0);
+    panel.add(this.add.rectangle(0, 0, W, H, 0x12111e, 0.97).setStrokeStyle(1.5, 0xd35400, 0.9).setInteractive());
+    if (mv.interactionEnabled) { mv.disableInteraction(); this._regionPanelLocked = true; }
 
-    const txt = (x, y, s, size = '13px', color = '#ffffff', bold = false) => {
-      const t = this.add.text(x, y, s, {
-        fontSize: size, color, fontStyle: bold ? 'bold' : 'normal', padding: { top: 3 },
-        wordWrap: { width: W - PAD * 2 },
-      });
+    const txt = (x, y, s, size = '13px', color = '#ffffff', bold = false, ox = 0.5) => {
+      const t = this.add.text(x, y, s, { fontSize: size, color, fontStyle: bold ? 'bold' : 'normal', padding: { top: 3 } }).setOrigin(ox, 0.5);
       panel.add(t);
       return t;
     };
-    txt(PAD, PAD, '调整都城图片', '14px', '#ffcc00', true);
-    const nameLine = txt(PAD, PAD + 22, '', '13px', '#aaddff');
-    const valueLine = txt(PAD, PAD + 42, '', '14px', '#ffffff', true);
-    txt(PAD, PAD + 66, '拖动图片 = 移动　滚轮（悬浮在图片上）= 缩放\n品红六边形 = 目标范围，点图片可切换选中的图片', '12px', '#bbbbbb');
+    txt(0, -H / 2 + 22, '调整特区图片', '18px', '#ffcc00', true);
+    const nameLine = txt(0, -H / 2 + 50, '', '15px', '#aaddff', true);
+    const valueLine = txt(0, -H / 2 + 72, '', '13px', '#ffffff');
 
-    const refresh = (key, adj) => {
-      if (!key || !adj) { nameLine.setText('（没有选中的都城图片）'); valueLine.setText(''); return; }
-      nameLine.setText(`当前：${key}`);
+    // ── 六边形小地图：几何参数和 mapView 一致，整体按 S 缩小显示 ──
+    const A = mv.HEX_APOTHEM, R = mv.HEX_RADIUS, T = mv.TILT_FACTOR;
+    const S = 150 / (A * 2);                       // 中间格子显示成 150 像素宽
+    const hexCY = 20;                              // 中间格子中心（面板坐标）
+    const rowSp = R * 1.5 * T;
+    const hexPts = mv.getHexagonPoints(R).map(p => ({ x: p.x * S, y: p.y * S }));
+    const cells = [[0, 0], [-2 * A, 0], [2 * A, 0], [-A, -rowSp], [A, -rowSp], [-A, rowSp], [A, rowSp]];
+    const hexG = this.add.graphics();
+    panel.add(hexG);
+    cells.forEach(([dx, dy], i) => {
+      const pts = hexPts.map(p => ({ x: p.x + dx * S, y: p.y + dy * S + hexCY }));
+      hexG.fillStyle(i === 0 ? 0x3a3550 : 0x23222f, 0.95).fillPoints(pts, true);
+      hexG.lineStyle(i === 0 ? 2 : 1, i === 0 ? 0xff00ff : 0x555566, 1).strokePoints(pts, true);
+    });
+
+    // 立绘遮罩：和地图一致——六边形左右两条边、底部 V 形是硬边界，上方不限制（遮罩用屏幕坐标）
+    const clipG = this.make.graphics({ x: 0, y: 0, add: false });
+    clipG.fillStyle(0xffffff, 1).fillPoints([
+      { x: cx - A * S, y: cy - H / 2 + 90 },
+      { x: cx + A * S, y: cy - H / 2 + 90 },
+      { x: cx + A * S, y: cy + hexCY + R * T * 0.5 * S },
+      { x: cx, y: cy + hexCY + R * T * S },
+      { x: cx - A * S, y: cy + hexCY + R * T * 0.5 * S },
+    ], true);
+    const clipMask = clipG.createGeometryMask();
+
+    let idx = Math.max(0, keys.indexOf(mv.selectedRegionImageKey));
+    let img = null;
+    const outline = this.add.graphics();
+    const curKey = () => keys[idx];
+    const layout = () => {
+      const key = curKey();
+      const adj = mv.getRegionImageAdjust(key);
+      img?.destroy();
+      const dispW = A * 2 * adj.scale * S;
+      img = game.addFittedImage(this, 0, 0, `region_map_${key}`, dispW, 100000);
+      if (img) {
+        img.setOrigin(0.5, 1).setPosition(adj.x * S, hexCY + R * T * S + adj.y * S).setMask(clipMask);
+        panel.addAt(img, panel.getIndex(hexG) + 1);
+        outline.clear().lineStyle(1, 0xffff00, 0.9)
+          .strokeRect(img.x - img.displayWidth / 2, img.y - img.displayHeight, img.displayWidth, img.displayHeight);
+      }
+      nameLine.setText(`${REGION[key]?.name ?? key}（${key}）  ${idx + 1} / ${keys.length}`);
       valueLine.setText(`缩放 ${adj.scale}　X ${adj.x}　Y ${adj.y}`);
     };
+    panel.add(outline);
+    mv.selectRegionImage?.(curKey());
 
-    const cur = () => mv.selectedRegionImageKey;
     const adjBy = (patch) => {
-      const k = cur(); if (!k) return;
+      const k = curKey();
       const a = mv.getRegionImageAdjust(k);
       mv.adjustRegionImage(k, {
         ...(patch.scale != null ? { scale: a.scale + patch.scale } : {}),
         ...(patch.x != null ? { x: a.x + patch.x } : {}),
         ...(patch.y != null ? { y: a.y + patch.y } : {}),
       });
+      layout();
     };
 
+    // 拖动 / 滚轮：作用在整个小地图区域上
+    const zoneTop = -H / 2 + 90, zoneBottom = hexCY + rowSp * S + R * T * S;
+    const zone = this.add.rectangle(0, (zoneTop + zoneBottom) / 2, W - 40, zoneBottom - zoneTop, 0xffffff, 0)
+      .setInteractive({ draggable: true, useHandCursor: true });
+    panel.add(zone);
+    let dragFrom = null;
+    zone.on('dragstart', (ptr) => { const a = mv.getRegionImageAdjust(curKey()); dragFrom = { px: ptr.x, py: ptr.y, x: a.x, y: a.y }; });
+    zone.on('drag', (ptr) => {
+      if (!dragFrom) return;
+      mv.adjustRegionImage(curKey(), { x: dragFrom.x + (ptr.x - dragFrom.px) / S, y: dragFrom.y + (ptr.y - dragFrom.py) / S });
+      layout();
+    });
+    zone.on('dragend', () => { dragFrom = null; });
+    const onWheel = (ptr, objs, dx, dy) => {
+      if (Math.abs(ptr.x - cx) > W / 2 - 20 || ptr.y < cy + zoneTop || ptr.y > cy + zoneBottom) return;
+      adjBy({ scale: dy > 0 ? -0.01 : 0.01 });
+    };
+    this.input.on('wheel', onWheel);
+
+    // ── 按钮 ──
     const addBtn = (x, y, w, label, color, onClick) => {
-      const h = 26;
-      const b = this.add.rectangle(x, y, w, h, color, 1).setOrigin(0, 0)
-        .setStrokeStyle(1, 0xffffff, 0.5).setInteractive({ useHandCursor: true });
-      const t = this.add.text(x + w / 2, y + h / 2, label, {
-        fontSize: '12px', color: '#ffffff', fontStyle: 'bold', padding: { top: 3 },
-      }).setOrigin(0.5);
+      const h = 28;
+      const b = this.add.rectangle(x, y, w, h, color, 1).setStrokeStyle(1, 0xffffff, 0.5).setInteractive({ useHandCursor: true });
+      const t = this.add.text(x, y, label, { fontSize: '12px', color: '#ffffff', fontStyle: 'bold', padding: { top: 3 } }).setOrigin(0.5);
       b.on('pointerover', () => b.setAlpha(0.8));
       b.on('pointerout', () => b.setAlpha(1));
       b.on('pointerdown', () => b.setAlpha(0.6));
       b.on('pointerup', () => { b.setAlpha(1); onClick(); });
       panel.add([b, t]);
     };
-    const bw = 64, gap = 6;
-    let by = 118;
-    // 手动在四个都城立绘之间轮流切换显示（只是预览，不改存档；关闭面板后还原）
-    addBtn(PAD, by, bw * 2 + gap, '◀ 上一张立绘', 0x2c7a7b, () => mv.cycleRegionImagePreview(-1));
-    addBtn(PAD + 2 * (bw + gap), by, bw * 2 - 10 + gap, '下一张立绘 ▶', 0x2c7a7b, () => mv.cycleRegionImagePreview(1));
-    by += 32;
-    // 缩放 / X / Y 微调（按住不连发，点一下一步）
-    addBtn(PAD, by, bw, '缩放 −', 0x555555, () => adjBy({ scale: -0.01 }));
-    addBtn(PAD + (bw + gap), by, bw, '缩放 +', 0x555555, () => adjBy({ scale: 0.01 }));
-    addBtn(PAD + 2 * (bw + gap), by, bw, 'X −', 0x555555, () => adjBy({ x: -1 }));
-    addBtn(PAD + 3 * (bw + gap), by, bw - 10, 'X +', 0x555555, () => adjBy({ x: 1 }));
-    by += 32;
-    addBtn(PAD, by, bw, 'Y −（上）', 0x555555, () => adjBy({ y: -1 }));
-    addBtn(PAD + (bw + gap), by, bw, 'Y +（下）', 0x555555, () => adjBy({ y: 1 }));
-    addBtn(PAD + 2 * (bw + gap), by, bw * 2 - 10 + gap, '应用到全部都城', 0x7d3c98, () => { const k = cur(); if (k) mv.applyRegionImageAdjustToAll(k); });
-    by += 32;
-    addBtn(PAD, by, bw, '重置', 0x8e3b3b, () => { const k = cur(); if (k) mv.resetRegionImageAdjust(k); });
-    addBtn(PAD + (bw + gap), by, bw * 2 + gap, '复制参数', 0x27ae60, () => this._copyRegionImageParams());
-    addBtn(PAD + 3 * (bw + gap) - 0, by, bw - 10, '关闭', 0x2980b9, () => this._closeRegionImageAdjust());
-    by += 32;
-    this._regionParamsLine = txt(PAD, by, '', '11px', '#9fe29f');
+    const switchTo = (step) => {
+      idx = (idx + step + keys.length) % keys.length;
+      mv.selectRegionImage?.(curKey());
+      layout();
+    };
+    let by = H / 2 - 128;
+    addBtn(-150, by, 130, '◀ 上一个特区', 0x2c7a7b, () => switchTo(-1));
+    addBtn(150, by, 130, '下一个特区 ▶', 0x2c7a7b, () => switchTo(1));
+    txt(0, by, '拖动 = 移动　滚轮 = 缩放', '12px', '#bbbbbb');
+    by += 36;
+    const bw = 80, gap = 8, x0 = -((bw * 6 + gap * 5) / 2) + bw / 2;
+    [['缩放 −', { scale: -0.01 }], ['缩放 +', { scale: 0.01 }], ['X −', { x: -1 }], ['X +', { x: 1 }], ['Y −（上）', { y: -1 }], ['Y +（下）', { y: 1 }]]
+      .forEach(([label, patch], i) => addBtn(x0 + i * (bw + gap), by, bw, label, 0x555555, () => adjBy(patch)));
+    by += 36;
+    addBtn(-180, by, 110, '重置', 0x8e3b3b, () => { mv.resetRegionImageAdjust(curKey()); layout(); });
+    addBtn(0, by, 150, '复制参数', 0x27ae60, () => this._copyRegionImageParams());
+    addBtn(180, by, 110, '关闭', 0x2980b9, () => this._closeRegionImageAdjust());
+    by += 28;
+    this._regionParamsLine = txt(0, by, '', '11px', '#9fe29f');
+    this._regionParamsLine.setWordWrapWidth(W - 40);
 
-    const place = (w, h) => panel.setPosition(MARGIN + 220 + MARGIN, h - H - MARGIN);
-    place(this.scale.width, this.scale.height);
-    this._regionAdjustResize = (size) => place(size.width, size.height);
-    this.scale.on('resize', this._regionAdjustResize);
-
-    mv.setRegionImageEditMode(true, refresh);
-    this._regionAdjustPanel = panel;
+    layout();
+    this._regionAdjustPanel = { panel, overlay, clipG, onWheel };
   }
 
   _closeRegionImageAdjust() {
-    this.mapView?.setRegionImageEditMode(false);
+    const p = this._regionAdjustPanel;
     if (this._regionPanelLocked) { this._regionPanelLocked = false; this.mapView?.enableInteraction(); }
-    if (this._regionAdjustResize) { this.scale.off('resize', this._regionAdjustResize); this._regionAdjustResize = null; }
-    this._regionAdjustPanel?.destroy(true);
+    if (p) {
+      this.input.off('wheel', p.onWheel);
+      p.panel.destroy(true);
+      p.overlay.destroy();
+      p.clipG.destroy();
+    }
     this._regionAdjustPanel = null;
     this._regionParamsLine = null;
   }
@@ -1560,6 +1615,10 @@ export class GameScene extends Phaser.Scene {
 
     this.events.on('main_other_func_btn', (gridId) => {
       new GridMainOtherFunctions(this, this.saveData, gridId);
+    });
+    // 非主城格点面板的【升级区域】：直接弹出这一格的升级区域列表（规则同主城【其他功能】→【升级区域】）
+    this.events.on('upgrade_region_btn', (gridId) => {
+      GridMainOtherFunctions.openUpgradeRegionFor(this, this.saveData, gridId);
     });
 
     this.events.on('create_wonder_btn', (gridId) => {

@@ -720,6 +720,19 @@ export const MILITARY_SKILL = {
       return dmg;
     },
   },
+  // 长枪之魂 4、5 级（效果待定）
+  nomad_fight_lv4_1: {
+    name: '旋风斩',
+    type: 'initiative',
+    level: 4,
+    des: '',
+  },
+  nomad_fight_lv5_1: {
+    name: '秋沙雨',
+    type: 'initiative',
+    level: 5,
+    des: '',
+  },
   mutation_devil_lv1_1: {
     name: '暗影箭',
     des: '',
@@ -1449,5 +1462,30 @@ export const MILITARY_SKILL = {
       behind.forEach(t => player.dealDamage(t, splash));
       return dmg;
     },
+  },
+  // ── 机器学派 · 机械蒸汽（暂时不放进学派 academy_skill.js，只先登记技能；效果待定）──
+  steam_lv1_1: {
+    name: '蒸汽云雾',
+    type: 'initiative',
+    level: 1,
+    des: '',
+  },
+  steam_lv2_1: {
+    name: '灼热蒸汽',
+    type: 'initiative',
+    level: 2,
+    des: '',
+  },
+  steam_lv3_1: {
+    name: '工业酸雨',
+    type: 'initiative',
+    level: 3,
+    des: '',
+  },
+  steam_lv4_1: {
+    name: '战争毒雾',
+    type: 'initiative',
+    level: 4,
+    des: '',
   },
 }

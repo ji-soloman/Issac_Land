@@ -2,9 +2,9 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { get } from '../../system/i18n.js';
 import { terrain } from '../../data/terrain.js';
-import { REGION } from '../../data/region.js';
+import { REGION, getRegionUpgradeBlockReason } from '../../data/region.js';
 import { MAPS } from '../../data/map/EWland/map.js';
-import { game } from '../../system/function.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 import { BUILDING } from '../../data/building.js';
 import { RACES, canFoundCityOn, getCityTerrainText, applyRaceCostModsDetailed, getRaceRegionIncome, getRaceBuildingIncome } from '../../data/race.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
@@ -95,7 +95,7 @@ export class GridPanel {
     this.container.add(bg);
 
     // ====== 标题 ======
-    const titleY = 25;
+    const titleY = 25 + TOP_BAR_H; // 顶部让给常驻的资源条
     const titleText = this.scene.add.text(this.panelStartX + this.panelWidth / 2, titleY, this.getGridName(this.gridId, this.data), {
       fontSize: '32px',
       color: '#2c3e50',
@@ -123,7 +123,7 @@ export class GridPanel {
 
     // ====== 关闭按钮 ======
     const closeBtnX = this.rightX - 25;
-    const closeBtnY = 25;
+    const closeBtnY = 25 + TOP_BAR_H;
 
     const closeBg = this.scene.add.circle(closeBtnX, closeBtnY, 18, 0xd32f2f, 0.9);
     closeBg.setInteractive({ useHandCursor: true });
@@ -780,6 +780,18 @@ export class GridPanel {
   }
 
   /**
+   * 当前格点是否有符合条件的升级区域（规则见 region.js 的 getRegionUpgradeBlockReason：
+   * 目标等级更高、类别包含原区域、白名单、升级组科技 / 次数、种族限制）；
+   * 区域建造中、已有待结算的升级行动时也视为没有
+   */
+  _hasRegionUpgradeOption() {
+    const g = this.data.map?.grids?.[this.gridId];
+    if (!g?.region || g.createRegion) return false;
+    if (this.data.actionList?.civil?.['upgrade_region_' + this.gridId]) return false;
+    return Object.keys(REGION).some(toKey => getRegionUpgradeBlockReason(g.region, toKey, this.data) === null);
+  }
+
+  /**
    * 隐藏或还原 leftSideBar / bottomBar（复用 initGame / gridMainOtherFunctions 的同名逻辑）
    */
   _setUiVisible(visible) {
@@ -878,8 +890,8 @@ export class GridPanel {
       }
       currentY += btnHeight + 15;
 
-      // --- 2. 升级区域按钮（待移除时同步置灰）---
-      this.createActionButton('升级区域', centerX, currentY, btnWidth, btnHeight, 0x2196f3, hasBuiltRegion && !isPendingRemove, () => {
+      // --- 2. 升级区域按钮（待移除时 / 没有符合条件的升级区域时置灰）---
+      this.createActionButton('升级区域', centerX, currentY, btnWidth, btnHeight, 0x2196f3, hasBuiltRegion && !isPendingRemove && this._hasRegionUpgradeOption(), () => {
         this.scene.events.emit('upgrade_region_btn', this.gridId);
       });
       currentY += btnHeight + 15;

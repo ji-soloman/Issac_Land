@@ -44,7 +44,7 @@
  */
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { saveSystem } from '../../system/saveSystem.js';
-import { game } from '../../system/function.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 import { military } from '../../system/military.js';
 import { REGION } from '../../data/region.js';
 import { ACADEMY_SKILL } from '../../data/academy_skill.js';
@@ -342,7 +342,7 @@ export class AcademyViewer {
     this.createHeader();
     this.createCloseButton();
 
-    this.titleText = this._text(width / 2, 46, this.title, {
+    this.titleText = this._text(width / 2, 30 + TOP_BAR_H, this.title, {
       fontSize: '32px',
       color: THEME.textPrimary,
       fontStyle: 'bold',
@@ -361,8 +361,8 @@ export class AcademyViewer {
    */
   createHeader() {
     if (!this.scene.textures.exists(HEADER_IMAGE_KEY)) return;
-    const header = this.scene.add.image(0, 0, HEADER_IMAGE_KEY).setOrigin(0, 0);
-    const targetHeight = 84;
+    const header = this.scene.add.image(0, TOP_BAR_H, HEADER_IMAGE_KEY).setOrigin(0, 0);
+    const targetHeight = 60; // 资源条下面标题行的高度（原来 84，顶部让给了资源条）
     header.setScale(targetHeight / header.height);
     this.mainContainer.add(header);
   }
@@ -375,7 +375,7 @@ export class AcademyViewer {
     const { width } = this.scene.scale;
 
     if (this.scene.textures.exists(CLOSE_IMAGE_KEY)) {
-      const closeBtn = this.scene.add.image(width, 0, CLOSE_IMAGE_KEY).setOrigin(1, 0);
+      const closeBtn = this.scene.add.image(width, TOP_BAR_H, CLOSE_IMAGE_KEY).setOrigin(1, 0);
       const targetHeight = 60;
       closeBtn.setScale(targetHeight / closeBtn.height);
       closeBtn.setInteractive({ useHandCursor: true });
@@ -386,7 +386,7 @@ export class AcademyViewer {
       return;
     }
 
-    const closeBtn = this._text(width - 50, 40, '退出', {
+    const closeBtn = this._text(width - 50, 30 + TOP_BAR_H, '退出', {
       fontSize: '20px', backgroundColor: '#cc0000', color: THEME.textOnButton, padding: { x: 10, y: 5, top: 4 },
     })
       .setOrigin(0.5)
@@ -1107,7 +1107,7 @@ export class AcademySkillProgressViewer {
     this.createHeader();
     this.createCloseButton();
 
-    this.titleText = this._text(width / 2, 46, `${this.categoryName} · 技能进度`, {
+    this.titleText = this._text(width / 2, 30 + TOP_BAR_H, `${this.categoryName} · 技能进度`, {
       fontSize: '28px', color: THEME.textPrimary, fontStyle: 'bold',
     }).setOrigin(0.5);
     this.mainContainer.add(this.titleText);
@@ -1124,8 +1124,8 @@ export class AcademySkillProgressViewer {
   /** 左上角标题牌，和 AcademyViewer.createHeader 完全一致 */
   createHeader() {
     if (!this.scene.textures.exists(HEADER_IMAGE_KEY)) return;
-    const header = this.scene.add.image(0, 0, HEADER_IMAGE_KEY).setOrigin(0, 0);
-    const targetHeight = 84;
+    const header = this.scene.add.image(0, TOP_BAR_H, HEADER_IMAGE_KEY).setOrigin(0, 0);
+    const targetHeight = 60; // 资源条下面标题行的高度（原来 84，顶部让给了资源条）
     header.setScale(targetHeight / header.height);
     this.mainContainer.add(header);
   }
@@ -1135,7 +1135,7 @@ export class AcademySkillProgressViewer {
     const { width } = this.scene.scale;
 
     if (this.scene.textures.exists(CLOSE_IMAGE_KEY)) {
-      const closeBtn = this.scene.add.image(width, 0, CLOSE_IMAGE_KEY).setOrigin(1, 0);
+      const closeBtn = this.scene.add.image(width, TOP_BAR_H, CLOSE_IMAGE_KEY).setOrigin(1, 0);
       closeBtn.setScale(60 / closeBtn.height);
       closeBtn.setInteractive({ useHandCursor: true });
       closeBtn.on('pointerover', () => closeBtn.setAlpha(0.85));
@@ -1145,7 +1145,7 @@ export class AcademySkillProgressViewer {
       return;
     }
 
-    const closeBtn = this._text(width - 50, 40, '退出', {
+    const closeBtn = this._text(width - 50, 30 + TOP_BAR_H, '退出', {
       fontSize: '20px', backgroundColor: '#cc0000', color: THEME.textOnButton, padding: { x: 10, y: 5, top: 4 },
     }).setOrigin(0.5)
       .setInteractive({ useHandCursor: true })

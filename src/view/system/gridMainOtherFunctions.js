@@ -1,6 +1,6 @@
 import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.esm.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
-import { game } from '../../system/function.js';
+import { game, TOP_BAR_H } from '../../system/function.js';
 import { MAPS } from '../../data/map/EWland/map.js';
 import { terrain as TERRAIN } from '../../data/terrain.js';
 import { saveSystem } from '../../system/saveSystem.js';
@@ -50,16 +50,16 @@ export class GridMainOtherFunctions {
     this.root.add(bg);
 
     // 标题
-    const title = this.scene.add.text(width / 2, 36, '其他功能', {
+    const title = this.scene.add.text(width / 2, 36 + TOP_BAR_H, '其他功能', {
       fontSize: '28px', color: '#ffd700', fontFamily: 'serif', fontStyle: 'bold',
       stroke: '#3a2000', strokeThickness: 4, padding: { top: 4 },
     }).setOrigin(0.5, 0.5);
     this.root.add(title);
 
     // 关闭按钮（右上角）
-    const closeHit = this.scene.add.circle(width - 44, 36, 22, 0, 0)
+    const closeHit = this.scene.add.circle(width - 44, 36 + TOP_BAR_H, 22, 0, 0)
       .setInteractive({ useHandCursor: true });
-    const closeTxt = this.scene.add.text(width - 44, 36, '✕', {
+    const closeTxt = this.scene.add.text(width - 44, 36 + TOP_BAR_H, '✕', {
       fontSize: '28px', color: '#ff4444', fontStyle: 'bold', padding: { top: 4 },
     }).setOrigin(0.5);
     closeHit.on('pointerover', () => closeTxt.setColor('#ffaaaa'));
@@ -81,7 +81,7 @@ export class GridMainOtherFunctions {
     const CARD_H = 90;
     const COLS = Math.floor(width / (CARD_W + 24));
     const START_X = (width - (COLS * CARD_W + (COLS - 1) * 24)) / 2 + CARD_W / 2;
-    const START_Y = 100;
+    const START_Y = 100 + TOP_BAR_H;
     const SPACING = CARD_H + 20;
 
     // 功能定义列表——后续在此追加
@@ -381,7 +381,33 @@ export class GridMainOtherFunctions {
 
   /** 【升级区域】当前所有可用方案（王城：仅主城区、需 gov_2、永久限1次，由 region.js 判定） */
   _getUpgradeOptions() {
-    return getRegionUpgradeOptions(this.saveData, this.gridId);
+    const options = getRegionUpgradeOptions(this.saveData, this.gridId);
+    // 从某个格点面板的【升级区域】进来时，只列这一格的升级方案
+    return this._onlyGridId ? options.filter(o => o.gridId === this._onlyGridId) : options;
+  }
+
+  /** 升级消耗的道具文字，例如"【神庙图纸】×1"；没有道具消耗返回空字符串 */
+  _upgradeItemsText(region) {
+    return Object.entries(region?.upgrade_items ?? {})
+      .map(([id, n]) => `【${ITEM[id]?.name ?? id}】×${n}`).join('、');
+  }
+
+  /**
+   * 格点面板（gridPanel）里的【升级区域】按钮入口：不打开"其他功能"界面，
+   * 直接弹出这一格的升级区域列表（规则和主城【其他功能】→【升级区域】完全一致）
+   */
+  static openUpgradeRegionFor(scene, saveData, gridId) {
+    const g = saveData?.map?.grids?.[gridId];
+    const mainId = g?.isMain ? gridId : g?.hasMain;
+    if (!mainId) return;
+    const inst = Object.create(GridMainOtherFunctions.prototype);
+    inst.scene = scene;
+    inst.saveData = saveData;
+    inst.gridId = mainId;
+    inst._onlyGridId = gridId;
+    if (inst._getUpgradeOptions().length === 0) { game.showTips(scene, '暂无可升级的区域'); return; }
+    if (!game.hasAvailableAction('civil')) { game.showTips(scene, '民生行动条不足'); return; }
+    inst._openUpgradeRegion();
   }
 
   _canUpgradeRegion() {
@@ -442,8 +468,9 @@ export class GridMainOtherFunctions {
     // 先排版每一行（高度随效果文字行数变化）
     const rows = options.map(o => {
       const r = REGION[o.toKey];
+      const itemCost = this._upgradeItemsText(r);
       const text = this._wrapText(
-        `${r.terrainInfo ? r.terrainInfo + '\n' : ''}${r.effect_info ?? ''}`.replace(/\n+$/, ''),
+        `${r.terrainInfo ? r.terrainInfo + '\n' : ''}${r.effect_info ?? ''}${itemCost ? '\n升级消耗：' + itemCost : ''}`.replace(/\n+$/, ''),
         W - PAD * 4 - 6, INFO_STYLE);
       const lineCnt = text.split('\n').length;
       // 驻扎人口：单独一行（空闲人口不足时整行置灰，不能选）
@@ -485,7 +512,7 @@ export class GridMainOtherFunctions {
       const fromName = REGION[o.fromKey]?.name ?? o.fromKey;
       const gridName = this._gridName(o.gridId);
       const title = this.scene.add.text(-W / 2 + PAD * 2, y + 22,
-        `${gridName}　${fromName}  →  ${r.name}`, {
+        `${gridName ? gridName + '　' : ''}${fromName}  →  ${r.name}`, {
           fontSize: '17px', color: '#ffffff', fontStyle: 'bold', padding: { top: 4 },
         }).setOrigin(0, 0.5);
       const roundTxt = this.scene.add.text(W / 2 - PAD * 2, y + 22, `${r.round ?? 1} 回合`, {
@@ -557,7 +584,7 @@ export class GridMainOtherFunctions {
   _gridName(gridId) {
     const g = this.saveData.map?.grids?.[gridId];
     if (g?.isMain) return g.name || this.saveData.capital || '主城';
-    return `格点${gridId}`;
+    return ''; // 非主城格点不显示"格点gx"这种编号
   }
 
   /** 升级确认弹窗；确认后写入民生行动 upgrade_region_<gridId> */
@@ -581,11 +608,12 @@ export class GridMainOtherFunctions {
       fontSize: '16px', color: '#ffd700', fontStyle: 'bold', padding: { top: 4 },
     }).setOrigin(0.5));
     modal.add(this.scene.add.text(0, -40 + oy,
-      `将${this._gridName(opt.gridId)}的【${from?.name ?? opt.fromKey}】\n升级为【${to.name}】？`, {
+      `将${this._gridName(opt.gridId) ? this._gridName(opt.gridId) + '的' : ''}【${from?.name ?? opt.fromKey}】\n升级为【${to.name}】？`, {
         fontSize: '17px', color: '#f5e6c8', align: 'center', lineSpacing: 6, padding: { top: 4 },
       }).setOrigin(0.5));
     modal.add(this.scene.add.text(0, 8 + oy,
-      `需要 ${to.round ?? 1} 回合，升级期间原区域继续生效`, {
+      `需要 ${to.round ?? 1} 回合，升级期间原区域继续生效${this._upgradeItemsText(to) ? '\n消耗：' + this._upgradeItemsText(to) : ''}`, {
+        align: 'center', lineSpacing: 4,
         fontSize: '13px', color: '#aaaaaa', padding: { top: 4 },
       }).setOrigin(0.5));
     if (gCfg?.limit) {
@@ -600,7 +628,7 @@ export class GridMainOtherFunctions {
       const garY = 36 + oy + (gCfg?.limit ? 52 : 0);
       modal.add(this.scene.add.text(0, garY,
         this._wrapText(
-          `驻扎${gar.count}人口：确认后锁定这部分人口（不能训练士兵、不产生人头税），每回合消耗 ${gar.upkeepText}；资源不足时该区域本回合增益失效`,
+          `驻扎${gar.count}人口：确认后对应人口将变更为驻扎人口，每回合消耗 ${gar.upkeepText}；资源不足时该区域本回合增益失效`,
           W - 60, { fontSize: '13px', color: '#ffb74d', padding: { top: 4 } }),
         { fontSize: '13px', color: '#ffb74d', align: 'center', lineSpacing: 4, padding: { top: 4 } }).setOrigin(0.5, 0));
       if (gar.block) {
@@ -628,6 +656,13 @@ export class GridMainOtherFunctions {
       // 再校验一次驻扎人口（弹窗期间状态可能变化）
       const block = game.getGarrisonBlockReason(this.saveData, opt.gridId, to);
       if (block) { game.showTips(this.scene, block); return; }
+      // 升级消耗的道具（如羽蛇神庙的【神庙图纸】）不够时不能升级
+      for (const [itemId, n] of Object.entries(to.upgrade_items ?? {})) {
+        if ((Number(this.saveData.item?.[itemId]) || 0) < n) {
+          game.showTips(this.scene, `缺少【${ITEM[itemId]?.name ?? itemId}】`);
+          return;
+        }
+      }
       destroy();
       game.addAction('civil', 'upgrade_region_' + opt.gridId, {
         gridId: opt.gridId,
@@ -640,6 +675,13 @@ export class GridMainOtherFunctions {
         },
         onComplete: (ok) => {
           if (!ok) return;
+          // 确认升级时扣除升级道具
+          const bag = this.saveData.item ?? (this.saveData.item = {});
+          for (const [itemId, n] of Object.entries(to.upgrade_items ?? {})) {
+            bag[itemId] = (Number(bag[itemId]) || 0) - n;
+            if (bag[itemId] <= 0) delete bag[itemId];
+          }
+          if (to.upgrade_items) saveSystem.save();
           // 关闭可能已过期的格点面板，避免显示旧状态
           if (this.scene.currentGridPanel) {
             this.scene.currentGridPanel.destroy();
@@ -964,7 +1006,7 @@ export class GarrisonManagePanel {
   _gridName(gridId) {
     const g = this.saveData.map?.grids?.[gridId];
     if (g?.isMain) return g.name || this.saveData.capital || '主城';
-    return `格点${gridId}`;
+    return ''; // 非主城格点不显示"格点gx"这种编号
   }
 
   /** { food:4, culture:1 } → “食物×4　文化×1” */
