@@ -149,6 +149,11 @@ export class TurnSystem {
         };
       }
 
+      if (actionType.startsWith('explore_near_')) {
+        // 探索周边：直接透传到 result，gameScene 第2步投骰子、触发事件、解锁格子
+        result.military[actionType] = params;
+      }
+
       if (actionType.startsWith('train_soldier_')) {
         // 训练行动：直接透传到 result，让 gameScene 第2步写入 military_training 倒计时
         result.military[actionType] = params;

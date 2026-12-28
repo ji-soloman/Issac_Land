@@ -3,6 +3,7 @@ import { FORGE_RECIPE } from '../../data/forge_recipe.js';
 import { ITEM, ITEM_ORDER, ITEM_MATERIAL_TYPE, getItemPropertyLines, getItemLevel, getItemMaterialType } from '../../data/item.js';
 import { game } from '../../system/function.js';
 import { saveSystem } from '../../system/saveSystem.js';
+import { ERA } from '../../data/era.js';
 
 const DEPTH = 1800;          // 和副本 / 商店界面同一层级（几个界面不会同时打开）
 const BG_COLOR = 0x0d0d1a;
@@ -40,6 +41,25 @@ const TABS = [
   { key: 1, name: '一级魔法石' },
   { key: 2, name: '二级魔法石' },
 ];
+
+// 各等级魔法石开放的时代（ERA 的 key）：没写的等级不受时代限制；GM 不受限制
+const FORGE_LEVEL_ERA = {
+  2: 'empire', // 二级魔法石：帝国时代开放
+};
+
+/** 某个等级的魔法石当前时代是否开放打造 */
+export function isForgeLevelOpen(saveData, level) {
+  if (saveData?.gm === true) return true;
+  const eraKey = FORGE_LEVEL_ERA[level];
+  if (!eraKey) return true;
+  const cur = ERA[saveData?.process?.era ?? 'primitive']?.order ?? 1;
+  return cur >= (ERA[eraKey]?.order ?? Infinity);
+}
+
+/** 某个等级未开放时的提示文字，例如"帝国时代开放" */
+function forgeLevelLockText(level) {
+  return `${ERA[FORGE_LEVEL_ERA[level]]?.name ?? ''}开放`;
+}
 
 // ─────────────────────────────────────────────
 // 解锁判定 / 打造逻辑（配方见 data/forge_recipe.js）
@@ -112,6 +132,8 @@ export function getForgeBlockReason(saveData, recipeKey, picks) {
   const recipe = FORGE_RECIPE[recipeKey];
   if (!recipe || !ITEM[recipe.result]) return '配方不存在';
   if (!hasForgeUnlocked(saveData)) return '需要先建成【熔炉】';
+  const level = getRecipeLevel(recipeKey);
+  if (!isForgeLevelOpen(saveData, level)) return forgeLevelLockText(level);
   for (const [res, n] of Object.entries(recipe.resource ?? {})) {
     if (resOwned(saveData, res) < n) return `${resName(res)}不足`;
   }
@@ -355,6 +377,7 @@ export class ForgeView {
     TABS.forEach((tab, i) => {
       const tx = x + i * (tabW + gap);
       const on = tab.key === this.tab;
+      const open = isForgeLevelOpen(this.saveData, tab.key);
       const bg = this.scene.add.rectangle(tx, y + 4, tabW, h - 4, on ? TAB_ON : TAB_OFF, 1).setOrigin(0, 0)
         .setStrokeStyle(2, on ? PANEL_STROKE : BTN_BLUE_EDGE, 1);
       const txt = this.scene.add.text(tx + tabW / 2, y + 4 + (h - 4) / 2, tab.name, {
@@ -362,6 +385,13 @@ export class ForgeView {
       }).setOrigin(0.5);
       c.add([bg, txt]);
       if (on) return;
+      // 当前时代还没开放的等级：页签置灰，点击只提示"XX时代开放"
+      if (!open) {
+        bg.setAlpha(0.45); txt.setAlpha(0.6);
+        bg.setInteractive({ useHandCursor: false });
+        bg.on('pointerdown', () => game.showTips(this.scene, forgeLevelLockText(tab.key)));
+        return;
+      }
       bg.setInteractive({ useHandCursor: true });
       bg.on('pointerover', () => bg.setFillStyle(0x3a5c94, 1));
       bg.on('pointerout', () => bg.setFillStyle(TAB_OFF, 1));

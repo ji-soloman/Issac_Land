@@ -4,6 +4,7 @@ import { game } from '../../system/function.js';
 import { MAPS } from '../../data/map/EWland/map.js';
 import { terrain as TERRAIN } from '../../data/terrain.js';
 import { saveSystem } from '../../system/saveSystem.js';
+import { ITEM, getItemPropertyLines } from '../../data/item.js';
 import { get } from '../../system/i18n.js';
 import {
   REGION,
@@ -85,6 +86,15 @@ export class GridMainOtherFunctions {
 
     // 功能定义列表——后续在此追加
     const funcs = [
+      {
+        key: 'explore_near',
+        name: '探索周边',
+        desc: '派遣斥候探索主城附近',
+        // 可用条件：主城第一圈全部解锁、第二圈还有未解锁的格子，且有闲置斥候、军事行动条充足
+        available: () => this._exploreNearCandidates().length > 0 && this._hasIdleScout() && game.hasAvailableAction('military'),
+        locked_tip: () => this._exploreNearLockedTip(),
+        action: () => this._openExploreNear(),
+      },
       {
         key: 'explore_far',
         name: '开拓远方',
@@ -169,6 +179,204 @@ export class GridMainOtherFunctions {
       const template = MILITARY_UNIT[soldier.name];
       return !!template?.special_ability?.migration;
     });
+  }
+
+  // ── 探索周边 ─────────────────────────────────────
+  //
+  // 主城外相邻的一圈（6 格）是第一圈，和第一圈相邻、再往外的一圈（12 格）是第二圈（地图边缘会少一些）。
+  // 解锁要求：第一圈全部解锁（存档 map.grids 里都有这一格）、且第二圈还没有全部解锁。
+  // 选一个闲置斥候 → 在地图上点选第二圈里一个未解锁的格子 → 占用 1 次军事行动，斥候本回合行动中；
+  // 回合结算时投 1D6（解锁【信仰】后 +1）触发 data/explore_event.js 里的事件并发放奖励，
+  // 这一格视为已解锁（写成和移民星舟开拓出来的一样的野地），见 gameScene 第 2 步。
+
+  /** 主城第一圈 / 第二圈的格子（只算地图范围内的格子） */
+  _getCityRings() {
+    const mapView = this.scene.mapView;
+    if (!mapView) return { ring1: [], ring2: [] };
+    const inMap = (gn) => !!gn && !!MAPS.grids?.[gn];
+    const ring1 = [...new Set(mapView.getGridNeighbors(this.gridId).filter(inMap))];
+    const ring1Set = new Set(ring1);
+    const ring2 = new Set();
+    for (const gn of ring1) {
+      for (const n of mapView.getGridNeighbors(gn)) {
+        if (!inMap(n) || n === this.gridId || ring1Set.has(n)) continue;
+        ring2.add(n);
+      }
+    }
+    return { ring1, ring2: [...ring2] };
+  }
+
+  /** 第一圈是否全部解锁 */
+  _isRing1Unlocked() {
+    const grids = this.saveData.map?.grids ?? {};
+    const { ring1 } = this._getCityRings();
+    return ring1.length > 0 && ring1.every(gn => !!grids[gn]);
+  }
+
+  /** 第二圈里还能选的格子：未解锁、且本回合没有别的斥候正要去探索 */
+  _exploreNearCandidates() {
+    if (!this._isRing1Unlocked()) return [];
+    const grids = this.saveData.map?.grids ?? {};
+    const pending = new Set(Object.values(this.saveData.actionList?.military ?? {})
+      .filter(a => a?.type === 'explore_near').map(a => a.gridId));
+    return this._getCityRings().ring2.filter(gn => !grids[gn] && !pending.has(gn));
+  }
+
+  /** 闲置的斥候（兵种类型 scout，且没有 currentStatus） */
+  _getIdleScouts() {
+    return Object.entries(this.saveData.military ?? {}).filter(([, s]) =>
+      !s.currentStatus && MILITARY_UNIT[s.name]?.type === 'scout');
+  }
+
+  _hasIdleScout() {
+    return this._getIdleScouts().length > 0;
+  }
+
+  _exploreNearLockedTip() {
+    if (!this._isRing1Unlocked()) return '需要主城周边第一圈全部解锁';
+    if (this._exploreNearCandidates().length === 0) return '主城周边第二圈已全部解锁';
+    if (!this._hasIdleScout()) return '需要闲置的斥候';
+    return '军事行动数量超过上限';
+  }
+
+  _openExploreNear() {
+    // Step 1：选择一个闲置斥候
+    this._showUnitPicker('选择探索的斥候', this._getIdleScouts(), (soldierId) => {
+      // Step 2：关闭当前 gridPanel（如果打开着）
+      if (this.scene.currentGridPanel) {
+        this.scene.currentGridPanel.destroy();
+        this.scene.currentGridPanel = null;
+        this.scene.mapView?.clearSelectedGrid?.();
+      }
+
+      // Step 3：进入选点模式，只点亮第二圈里未解锁的格子
+      const mapView = this.scene.mapView;
+      const savedOnGridClick = mapView.onGridClick;
+      mapView.onGridClick = null;
+      const exit = () => {
+        if (this._terrainCard) { this._terrainCard.destroy(true); this._terrainCard = null; }
+        mapView.editMode.closeChoosePanel();
+        mapView.onGridClick = savedOnGridClick;
+        this._hideExploreHint();
+      };
+
+      mapView.editMode.choosePanel((selectedGn) => {
+        this._showExploreNearCard(selectedGn, soldierId, exit);
+      }, { devMode: false, allowedGridIds: this._exploreNearCandidates() });
+
+      // Step 4：屏幕上方提示
+      this._showExploreHint('请选择主城周边第二圈的一格进行探索');
+    });
+  }
+
+  /** 选中格子后的地形浮窗：确认 → 加入军事行动；取消 → 退出选点 */
+  _showExploreNearCard(gridId, soldierId, exit) {
+    if (this._terrainCard) { this._terrainCard.destroy(true); this._terrainCard = null; }
+
+    const { width, height } = this.scene.scale;
+    const W = 340, H = 140;
+    const terrainKey = MAPS.grids?.[gridId]?.type;
+    const info = (terrainKey && typeof terrainKey === 'string') ? TERRAIN[terrainKey] : null;
+    const terrainName = info?.name ?? (typeof terrainKey === 'string' ? terrainKey : '未知地形');
+
+    const card = this.scene.add.container(width / 2, height - H / 2 - 16).setDepth(1300);
+    this._terrainCard = card;
+    card.add(this.scene.add.rectangle(0, 0, W, H, 0x0d0d1a, 0.92).setStrokeStyle(1.5, 0x5a4a3a, 0.9));
+
+    const imgKey = `terrain_${terrainKey}`;
+    if (typeof terrainKey === 'string' && this.scene.textures.exists(imgKey)) {
+      const img = this.scene.add.image(-W / 2 + 60, 0, imgKey);
+      img.setScale(Math.min(80 / img.width, 80 / img.height)).setOrigin(0.5);
+      card.add(img);
+    }
+    card.add(this.scene.add.text(-W / 2 + 120, -30, terrainName, {
+      fontFamily: 'serif', fontSize: '22px', color: '#f5e6c8', padding: { top: 4 },
+    }).setOrigin(0, 0.5));
+
+    const addBtn = (x, key, label, onClick) => {
+      const bg = this.scene.add.image(x, 24, key).setDisplaySize(96, 36).setInteractive({ useHandCursor: true });
+      const txt = this.scene.add.text(x, 24, label, {
+        fontSize: '16px', color: '#1a1200', fontStyle: 'bold', padding: { top: 4 },
+      }).setOrigin(0.5);
+      bg.on('pointerover', () => bg.setAlpha(0.8));
+      bg.on('pointerout', () => bg.setAlpha(1));
+      bg.on('pointerdown', () => bg.setAlpha(0.6));
+      bg.on('pointerup', () => { bg.setAlpha(1); onClick(); });
+      card.add([bg, txt]);
+    };
+
+    addBtn(-W / 2 + 175, 'common_btn_green', '探索', () => {
+      exit();
+      const actionKey = `explore_near_${soldierId}_${Date.now()}`;
+      game.addAction('military', actionKey, {
+        type: 'explore_near',
+        soldier: soldierId,
+        gridId,
+        mainGridId: this.gridId,
+      }, {
+        onFail: (fail) => {
+          if (fail.reason === 'limit') game.showTips(this.scene, '军事行动数量超过上限');
+        },
+        onComplete: (ok) => {
+          if (!ok) return;
+          // 斥候本回合行动中，回合结算时清除
+          const soldier = this.saveData.military?.[soldierId];
+          if (soldier) soldier.currentStatus = `explore_near_${gridId}`;
+          saveSystem.save();
+          game.showTips(this.scene, `斥候出发探索【${terrainName}】，回合结束时揭晓结果`);
+        },
+      });
+    });
+    addBtn(-W / 2 + 280, 'common_btn', '取消', () => exit());
+
+    card.setAlpha(0);
+    this.scene.tweens.add({ targets: card, alpha: 1, duration: 180 });
+  }
+
+  /** 通用的选兵组小窗：candidates = [[soldierId, soldier], ...] */
+  _showUnitPicker(title, candidates, onSelect) {
+    const { width, height } = this.scene.scale;
+    const W = 320, ITEM_H = 52;
+    const H = Math.max(160, 70 + candidates.length * (ITEM_H + 10) + 56);
+    const cx = width / 2, cy = height / 2;
+    const DEPTH = 1300;
+
+    const overlay = this.scene.add.rectangle(cx, cy, width, height, 0x000000, 0.6).setDepth(DEPTH).setInteractive();
+    const modal = this.scene.add.container(cx, cy).setDepth(DEPTH + 1);
+    modal.add(this.scene.add.rectangle(0, 0, W, H, 0x12111e, 0.97).setStrokeStyle(1.5, 0xffd700, 0.7));
+    modal.add(this.scene.add.text(0, -H / 2 + 22, title, {
+      fontSize: '17px', color: '#ffd700', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5));
+
+    const destroy = () => { modal.destroy(true); overlay.destroy(); };
+
+    candidates.forEach(([id, s], i) => {
+      const unitName = MILITARY_UNIT[s.name]?.name ?? s.name;
+      const iy = -H / 2 + 60 + i * (ITEM_H + 10);
+      const itemBg = this.scene.add.rectangle(0, iy + ITEM_H / 2, W - 24, ITEM_H, 0x1e1d2e, 0.9)
+        .setStrokeStyle(1, 0x44aa44, 0.8).setInteractive({ useHandCursor: true });
+      const itemTxt = this.scene.add.text(0, iy + ITEM_H / 2, `${unitName}  Lv.${s.level ?? 1}`, {
+        fontSize: '16px', color: '#dddddd', padding: { top: 4 },
+      }).setOrigin(0.5);
+      itemBg.on('pointerover', () => itemBg.setFillStyle(0x2a2960, 0.9));
+      itemBg.on('pointerout', () => itemBg.setFillStyle(0x1e1d2e, 0.9));
+      itemBg.on('pointerdown', () => { destroy(); onSelect(id); });
+      modal.add([itemBg, itemTxt]);
+    });
+
+    const btnY = H / 2 - 28;
+    const cancelBg = this.scene.add.image(0, btnY, 'common_btn').setDisplaySize(110, 34).setInteractive({ useHandCursor: true });
+    const cancelTxt = this.scene.add.text(0, btnY, '取消', {
+      fontSize: '15px', color: '#1a1200', fontStyle: 'bold', padding: { top: 4 },
+    }).setOrigin(0.5);
+    cancelBg.on('pointerover', () => cancelBg.setAlpha(0.8));
+    cancelBg.on('pointerout', () => cancelBg.setAlpha(1));
+    cancelBg.on('pointerdown', () => cancelBg.setAlpha(0.6));
+    cancelBg.on('pointerup', () => { cancelBg.setAlpha(1); destroy(); });
+    modal.add([cancelBg, cancelTxt]);
+
+    modal.setAlpha(0); overlay.setAlpha(0);
+    this.scene.tweens.add({ targets: [modal, overlay], alpha: 1, duration: 160 });
   }
 
   /** 【升级区域】当前所有可用方案（王城：仅主城区、需 gov_2、永久限1次，由 region.js 判定） */
@@ -556,10 +764,10 @@ export class GridMainOtherFunctions {
   }
 
   // ── 屏幕提示文字 ─────────────────────────────────
-  _showExploreHint() {
+  _showExploreHint(text = '请选择一个未知领域开始探索') {
     this._setUiVisible(false);
     const { width } = this.scene.scale;
-    this._exploreHint = this.scene.add.text(width / 2, 60, '请选择一个未知领域开始探索', {
+    this._exploreHint = this.scene.add.text(width / 2, 60, text, {
       fontSize: '20px', color: '#ffd700', fontStyle: 'bold',
       stroke: '#000000', strokeThickness: 4, padding: { top: 4 },
     }).setOrigin(0.5).setDepth(2000).setScrollFactor(0);
@@ -905,4 +1113,236 @@ export class GarrisonManagePanel {
     this.modal.destroy(true);
     this.overlay.destroy();
   }
+}
+// ═══════════════════════════════════════════════════════════════
+// 【探索周边】回合结算后的结果弹窗（gameScene 回合结算第 14 步调用）
+// reports: [{ terrainName, unitName, roll, event, rewardText, items }]
+//   items：事件奖励里的物品 { [物品编号]: 数量 }，在描述和确定按钮之间显示物品图标（样式同副本的通关奖励）
+// ═══════════════════════════════════════════════════════════════
+export function showExploreNearResults(scene, reports) {
+  if (!reports?.length) return;
+
+  // 先把还没加载的物品图标加载好（纹理 key 和其他界面共用：item_<编号>）
+  const toLoad = new Set();
+  for (const r of reports) {
+    for (const id of Object.keys(r.items ?? {})) {
+      const key = `item_${id}`;
+      if (!scene.textures.exists(key) && ITEM[id]?.image) toLoad.add(id);
+    }
+  }
+  if (toLoad.size === 0) { _buildExploreNearResults(scene, reports); return; }
+  let left = toLoad.size;
+  const onDone = () => {
+    if (--left > 0) return;
+    scene.load.off('filecomplete', onDone);
+    scene.load.off('loaderror', onDone);
+    _buildExploreNearResults(scene, reports);
+  };
+  scene.load.on('filecomplete', onDone);
+  scene.load.on('loaderror', onDone); // 加载失败也照常弹窗，只是没有图标
+  toLoad.forEach(id => scene.load.image(`item_${id}`, ITEM[id].image));
+  scene.load.start();
+}
+
+function _buildExploreNearResults(scene, reports) {
+  const { width, height } = scene.scale;
+  const W = 460, pad = 20;
+  const DEPTH = 2100;
+  const tip = _createItemTip(scene, DEPTH + 50);
+
+  const overlay = scene.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.6)
+    .setDepth(DEPTH).setInteractive();
+  const modal = scene.add.container(width / 2, height / 2).setDepth(DEPTH + 1);
+  const bg = scene.add.rectangle(0, 0, W, 10, 0x12111e, 0.97).setStrokeStyle(1.5, 0xffd700, 0.7);
+  modal.add(bg);
+
+  // ── 1. 事件文字（可滚动）：先在 textBox 里从 y = 0 往下排 ──
+  const textBox = scene.add.container(0, 0);
+  let ty = 0;
+  const addText = (text, style, gap = 6) => {
+    const t = scene.add.text(-W / 2 + pad, ty, text, {
+      padding: { top: 3 }, wordWrap: { width: W - pad * 2 - 10, useAdvancedWrap: true }, lineSpacing: 4, ...style,
+    }).setOrigin(0, 0);
+    textBox.add(t);
+    ty += t.height + gap;
+  };
+  reports.forEach((r, i) => {
+    if (i > 0) ty += 10;
+    addText(`${r.unitName}探索了【${r.terrainName}】`, { fontSize: '15px', color: '#f5e6c8', fontStyle: 'bold' }, 4);
+    addText(`事件：${r.event?.name ?? `结果${r.roll?.total ?? ''}`}`, { fontSize: '14px', color: '#ffffff' }, 2);
+    if (r.event?.des) addText(r.event.des, { fontSize: '13px', color: '#bbbbbb' }, 6);
+    addText(r.rewardText ? `获得：${r.rewardText}` : '没有获得奖励', { fontSize: '13px', color: r.rewardText ? '#7ddc7d' : '#888888' }, 4);
+  });
+  const textH = Math.max(0, ty - 4);
+
+  // ── 2. 所有获得的材料（同一种合并数量），统一放在最下面、确定按钮上方，不滚动 ──
+  const itemTotals = {};
+  for (const r of reports) {
+    for (const [id, n] of Object.entries(r.items ?? {})) {
+      if (n > 0) itemTotals[id] = (itemTotals[id] ?? 0) + n;
+    }
+  }
+  const items = Object.entries(itemTotals);
+  const boxSize = 60, boxGap = 14, boxRowH = boxSize + 34;
+  const perRow = Math.max(1, Math.floor((W - pad * 2 + boxGap) / (boxSize + boxGap)));
+  const itemRows = Math.ceil(items.length / perRow);
+  const itemsH = items.length > 0 ? itemRows * boxRowH : 0;
+
+  // ── 3. 计算整体高度：超过屏幕可用高度时，只有文字区域缩短并可滚动 ──
+  const title = scene.add.text(0, 0, '探索周边', {
+    fontSize: '20px', color: '#ffd700', fontStyle: 'bold', padding: { top: 4 },
+  }).setOrigin(0.5, 0);
+  const titleH = title.height + 14;
+  const BTN_H = 36;
+  const fixedH = pad + titleH + (items.length > 0 ? 12 + itemsH : 0) + 14 + BTN_H + pad;
+  const maxH = height - 40;
+  const viewH = Math.min(textH, Math.max(60, maxH - fixedH));
+  const H = fixedH + viewH;
+  bg.setSize(W, H);
+
+  const top = -H / 2;
+  title.setY(top + pad - 4);
+  modal.add(title);
+
+  const viewTop = top + pad + titleH;
+  textBox.setY(viewTop);
+  modal.add(textBox);
+
+  // 文字超出可视区域：遮罩 + 滚轮 / 拖动滚动，右侧显示滚动条
+  const maxScroll = Math.max(0, textH - viewH);
+  let wheelHandler = null;
+  let maskGfx = null;
+  if (maxScroll > 0) {
+    const cx = width / 2, cy = height / 2;
+    maskGfx = scene.make.graphics({ x: 0, y: 0, add: false });
+    maskGfx.fillStyle(0xffffff);
+    maskGfx.fillRect(cx - W / 2 + 4, cy + viewTop, W - 8, viewH);
+    textBox.setMask(maskGfx.createGeometryMask());
+
+    const trackX = W / 2 - 10;
+    const track = scene.add.rectangle(trackX, viewTop + viewH / 2, 4, viewH, 0x000000, 0.4);
+    const thumbH = Math.max(24, viewH * viewH / textH);
+    const thumb = scene.add.rectangle(trackX, viewTop + thumbH / 2, 4, thumbH, 0xb8963e, 0.9);
+    modal.add([track, thumb]);
+
+    let scrollY = 0;
+    const setScroll = (v) => {
+      scrollY = Math.max(0, Math.min(maxScroll, v));
+      textBox.setY(viewTop - scrollY);
+      thumb.setY(viewTop + thumbH / 2 + (viewH - thumbH) * (scrollY / maxScroll));
+    };
+    const inView = (ptr) => Math.abs(ptr.x - cx) <= W / 2 && ptr.y >= cy + viewTop && ptr.y <= cy + viewTop + viewH;
+    wheelHandler = (ptr, objs, dx, dy) => { if (inView(ptr)) setScroll(scrollY + dy * 0.5); };
+    scene.input.on('wheel', wheelHandler);
+
+    // 拖动文字区域滚动
+    const dragZone = scene.add.rectangle(0, viewTop + viewH / 2, W - 24, viewH, 0, 0).setInteractive();
+    let dragFrom = null;
+    dragZone.on('pointerdown', (ptr) => { dragFrom = { y: ptr.y, s: scrollY }; });
+    dragZone.on('pointermove', (ptr) => { if (dragFrom && ptr.isDown) setScroll(dragFrom.s - (ptr.y - dragFrom.y)); });
+    dragZone.on('pointerup', () => { dragFrom = null; });
+    dragZone.on('pointerout', () => { dragFrom = null; });
+    modal.addAt(dragZone, 1);
+  }
+
+  // 材料图标：方框 + 图标，右下角数量，下方物品名（样式同副本通关奖励），每行居中；鼠标悬浮显示物品浮窗
+  if (items.length > 0) {
+    const itemsTop = viewTop + viewH + 12;
+    items.forEach(([itemId, count], k) => {
+      const row = Math.floor(k / perRow);
+      const inRow = Math.min(perRow, items.length - row * perRow);
+      const rowW = inRow * boxSize + (inRow - 1) * boxGap;
+      const bx = -rowW / 2 + (k % perRow) * (boxSize + boxGap);
+      const by = itemsTop + row * boxRowH;
+      modal.add(scene.add.rectangle(bx, by, boxSize, boxSize, 0x2a2418, 0.9).setOrigin(0, 0)
+        .setStrokeStyle(2, 0x8a6a2a, 1));
+      const key = `item_${itemId}`;
+      if (scene.textures.exists(key)) {
+        const img = game.addFittedImage(scene, bx + boxSize / 2, by + boxSize / 2, key, boxSize - 8, boxSize - 8);
+        if (img) modal.add(img);
+      }
+      modal.add(scene.add.text(bx + boxSize - 4, by + boxSize - 2, `×${count}`, {
+        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', padding: { top: 2 },
+        stroke: '#000000', strokeThickness: 3,
+      }).setOrigin(1, 1));
+      modal.add(scene.add.text(bx + boxSize / 2, by + boxSize + 12, ITEM[itemId]?.name ?? `物品${itemId}`, {
+        fontSize: '13px', color: '#e8e2d0', align: 'center', padding: { top: 4 },
+      }).setOrigin(0.5));
+      const hit = scene.add.rectangle(bx, by, boxSize, boxSize, 0, 0).setOrigin(0, 0).setInteractive();
+      hit.on('pointerover', (ptr) => tip.show(itemId, ptr));
+      hit.on('pointermove', (ptr) => tip.move(ptr));
+      hit.on('pointerout', () => tip.hide());
+      modal.add(hit);
+    });
+  }
+
+  // 确定按钮
+  const btnY = H / 2 - pad - BTN_H / 2 + 4;
+  const okBg = scene.add.image(0, btnY, 'common_btn_green').setDisplaySize(110, BTN_H).setInteractive({ useHandCursor: true });
+  const okTxt = scene.add.text(0, btnY, '确定', {
+    fontSize: '16px', color: '#1a1200', fontStyle: 'bold', padding: { top: 4 },
+  }).setOrigin(0.5);
+  const close = () => {
+    tip.hide();
+    if (wheelHandler) scene.input.off('wheel', wheelHandler);
+    modal.destroy(true);
+    overlay.destroy();
+    maskGfx?.destroy();
+  };
+  okBg.on('pointerover', () => okBg.setAlpha(0.8));
+  okBg.on('pointerout', () => okBg.setAlpha(1));
+  okBg.on('pointerdown', () => okBg.setAlpha(0.6));
+  okBg.on('pointerup', () => { okBg.setAlpha(1); close(); });
+  modal.add([okBg, okTxt]);
+
+  modal.setAlpha(0); overlay.setAlpha(0);
+  scene.tweens.add({ targets: [modal, overlay], alpha: 1, duration: 160 });
+}
+
+/**
+ * 物品浮窗（和副本通关奖励 dungeonListView / 仓库 packageView 的物品浮窗显示相同）：
+ * 第一行物品名（金色加粗），其下依次是 info、细节参数（ITEM[id].property）和 ref，空字段不显示；
+ * 跟随鼠标，贴近屏幕边缘时翻到指针另一侧。
+ */
+function _createItemTip(scene, depth) {
+  let tip = null;
+  const api = {
+    show(itemId, ptr) {
+      api.hide();
+      const def = ITEM[itemId];
+      const W = 240, pad = 10;
+      tip = scene.add.container(0, 0).setDepth(depth);
+      const bg = scene.add.rectangle(0, 0, W, 10, 0x111122, 0.95).setOrigin(0, 0).setStrokeStyle(1, 0xb8963e, 1);
+      tip.add(bg);
+      let ty = pad;
+      const addLine = (text, style, gap) => {
+        const t = scene.add.text(pad, ty, text, {
+          padding: { top: 2 }, wordWrap: { width: W - pad * 2, useAdvancedWrap: true }, lineSpacing: 3, ...style,
+        }).setOrigin(0, 0);
+        tip.add(t);
+        ty += t.height + gap;
+      };
+      addLine(def?.name ?? `物品${itemId}`, { fontSize: '16px', color: '#ffcc44', fontStyle: 'bold' }, 6);
+      if (def?.info) addLine(def.info, { fontSize: '13px', color: '#dddddd' }, 6);
+      const propLines = getItemPropertyLines(itemId);
+      if (propLines.length > 0) addLine(propLines.join('\n'), { fontSize: '13px', color: '#e6c77a' }, 6);
+      if (def?.ref) addLine(def.ref, { fontSize: '13px', color: '#9ec7ff' }, 6);
+      const H = ty - 6 + pad;
+      bg.setSize(W, H);
+      tip._w = W; tip._h = H;
+      api.move(ptr);
+    },
+    move(ptr) {
+      if (!tip || !ptr) return;
+      const { width, height } = scene.scale;
+      let tx = ptr.x + 16, ty = ptr.y + 16;
+      if (tx + tip._w > width - 8) tx = ptr.x - 16 - tip._w;
+      if (ty + tip._h > height - 8) ty = ptr.y - 16 - tip._h;
+      tip.setPosition(Math.max(8, tx), Math.max(8, ty));
+    },
+    hide() {
+      if (tip) { tip.destroy(true); tip = null; }
+    },
+  };
+  return api;
 }

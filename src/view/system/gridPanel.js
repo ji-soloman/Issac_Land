@@ -972,7 +972,10 @@ export class GridPanel {
     const btnWidth = this.panelWidth * 0.8;
     const btnHeight = 45;
 
-    this.createActionButton('创建奇迹', centerX, currentY, btnWidth, btnHeight, 0xffa500, true, () => {
+    // 奇迹暂未对所有玩家开放：存档里有 gm 字段（不论 true / false，即带 GM 功能的玩家）才可用，
+    // 没有 gm 字段的普通玩家按钮置灰、不能点
+    const canWonder = this.data?.gm !== undefined;
+    this.createActionButton('创建奇迹', centerX, currentY, btnWidth, btnHeight, 0xffa500, canWonder, () => {
       this.scene.events.emit('create_wonder_btn', this.gridId);
     });
 

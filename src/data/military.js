@@ -42,7 +42,7 @@ export const MILITARY = {
   },
   get_resource: {
     name: '征集资源',
-    intro: 'XX开始向民众征集XX',
+    intro: 'XX向群众征集XX一些',
     filter: () => true,
   },
   perform_mission: {

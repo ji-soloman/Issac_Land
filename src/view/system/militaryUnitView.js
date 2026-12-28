@@ -139,8 +139,13 @@ export class MilitaryUnitViewer {
     const { width } = this.scene.scale;
     const { cardWidth, cardHeight, spacing, sideMargin, topMargin } = this.config;
 
+    // 正在训练中的兵组（saveData.military_training，回合结算时倒计时 -1，归零后才真正加入 saveData.military）：
+    // 也显示在兵力表里，排在已有兵组后面；卡片半透明、等级处显示"剩余X回合"、不能点开详情
+    const trainingList = Object.entries(this.saveData?.military_training ?? {})
+      .filter(([, t]) => t?.unitKey && MILITARY_UNIT[t.unitKey]);
+
     // 从 saveData.military 获取士兵数据
-    if (!this.saveData || !this.saveData.military) {
+    if (!this.saveData || (!this.saveData.military && trainingList.length === 0)) {
       const noDataText = this.scene.add.text(width / 2, topMargin + 100, '暂无军队数据', {
         fontSize: '24px',
         color: '#999999'
@@ -149,9 +154,9 @@ export class MilitaryUnitViewer {
       return;
     }
 
-    const soldiers = Object.entries(this.saveData.military);
+    const soldiers = Object.entries(this.saveData.military ?? {});
 
-    if (soldiers.length === 0) {
+    if (soldiers.length === 0 && trainingList.length === 0) {
       const noDataText = this.scene.add.text(width / 2, topMargin + 100, '当前没有士兵', {
         fontSize: '24px',
         color: '#999999'
@@ -197,6 +202,23 @@ export class MilitaryUnitViewer {
         };
         this.createSoldierCard(unitKey, displayData, x, y, id);
       }
+    });
+
+    // 训练中的兵组：接在已有兵组后面继续排
+    trainingList.forEach(([trainKey, t], i) => {
+      const index = soldiers.length + i;
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const x = startX + col * (cardWidth + spacing);
+      const y = startY + row * (cardHeight + spacing);
+      const tmpl = MILITARY_UNIT[t.unitKey];
+      const displayData = {
+        name: tmpl.name,
+        type: tmpl.type,
+        id: trainKey,
+        image: tmpl.image,
+      };
+      this.createSoldierCard(t.unitKey, displayData, x, y, trainKey, { trainingRound: Math.max(1, t.round ?? 1) });
     });
   }
 
@@ -245,8 +267,10 @@ export class MilitaryUnitViewer {
   /**
    * 创建当前士兵卡片
    */
-  createSoldierCard(key, soldier, x, y, id) {
+  createSoldierCard(key, soldier, x, y, id, opts = {}) {
     const { cardWidth, cardHeight } = this.config;
+    // 训练中的兵组（见 showMyArmy）：等级处改成"剩余X回合"，整张卡半透明，不能点开详情
+    const training = opts.trainingRound != null;
     const container = this.scene.add.container(x, y);
 
     // 1. 卡片背景与边框
@@ -277,7 +301,7 @@ export class MilitaryUnitViewer {
     }).setOrigin(0.5);
 
     // 名字右边显示当前等级（Lv.X，金色小字）；名字 + 等级作为一组整体居中
-    const lvText = this.scene.add.text(0, nameY, `Lv.${soldier.level ?? 1}`, {
+    const lvText = this.scene.add.text(0, nameY, training ? `剩余${opts.trainingRound}回合` : `Lv.${soldier.level ?? 1}`, {
       fontSize: '13px',
       color: '#ffd700',
       fontStyle: 'bold',
@@ -305,8 +329,11 @@ export class MilitaryUnitViewer {
 
     container.add([bg, border, imageObj, nameBg, nameText, lvText]);
 
+    // 训练中的兵组：整张卡半透明；鼠标悬浮效果和普通兵组一样，但不能点开详情（普通光标）
+    if (training) container.setAlpha(0.55);
+
     // 5. 交互：点击打开详情页
-    bg.setInteractive({ useHandCursor: true });
+    bg.setInteractive({ useHandCursor: !training });
 
     bg.on('pointerover', () => {
       border.setStrokeStyle(2, 0xffff00);
@@ -317,6 +344,7 @@ export class MilitaryUnitViewer {
       container.setScale(1);
     });
     bg.on('pointerdown', () => {
+      if (training) return;
       UnitDetailPage.openWithLoader(this.scene, this.saveData, key, soldier);
     });
 

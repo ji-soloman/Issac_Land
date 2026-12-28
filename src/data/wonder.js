@@ -9,9 +9,9 @@ export const WONDER = {
     },
     effect_info: '每轮【农田区】粮仓食物+2',
     filter: function ({ tech }) {
-      return tech.construction_2;
+      return tech.country_1;
     },
-    filter_info: '已解锁科技【制陶业】',
+    filter_info: '已解锁科技【早期帝国】',
   },
   sacred_tomb: {
     name: '圣墓',

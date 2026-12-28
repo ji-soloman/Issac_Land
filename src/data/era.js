@@ -205,8 +205,20 @@ export const ERA = {
         },
       },
       2: {
-        info: '待定...'
+        info: '军事：通关副本【沉眠的石灵】',
+        // 副本第 3 关；通关记录 saveData.storage.dungeon.cleared = { [关卡id]: 通关次数 }（见 dungeonSelector.js）
+        filter({ savedata }) {
+          return (Number(savedata?.storage?.dungeon?.cleared?.['3']) || 0) > 0;
+        },
       }
+    },
+    prize: {
+      23: 2,   // 普通文化符文
+      24: 2,   // 普通食物符文
+      25: 2,   // 普通矿物符文
+      1041: 1, // 绿色魔法石Lv1
+      1051: 1, // 紫色魔法石Lv1
+      7008: 2, // 黑曜石
     }
   },
   dark: {
@@ -218,6 +230,14 @@ export const ERA = {
     name: '大瘟疫',
     intro: '',
     order: 7,
+    mission:{
+      1:{
+        info:'解锁【黑暗时代】政策之一',
+      },
+      2:{
+        info:'将政体设置为【黑暗时代】政体之一'
+      }
+    }
   },
   renaissance: {
     name: '文艺复兴',

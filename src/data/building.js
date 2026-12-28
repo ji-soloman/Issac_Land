@@ -484,6 +484,97 @@ export const BUILDING = {
     round: 2,
   },
 
+  // ↓ 新增建筑按解锁科技在科技树里的先后插在这里（建造列表按本表顺序显示，早解锁的更靠上）
+  fish_pond: {
+    name: '鱼塘',
+    effect_info: '食物+2',
+    tech_info: '捕鱼',
+    region_info: '农田',
+    // 海洋种族建在水域上的“海上农田”也是 farm 区域，同样可以建
+    require_region(category) {
+      return category.farm;
+    },
+    require_tech(tech) {
+      return tech.fishing_1;
+    },
+    cost: {
+      mine: 2,
+    },
+    effect: {
+      turn: {
+        food: 2,
+      },
+    },
+    round: 2,
+  },
+
+  legend_mural: {
+    name: '传说壁画',
+    effect_info: '文化+2',
+    tech_info: '符号',
+    region_info: '学院区',
+    require_region(category) {
+      return category.academy;
+    },
+    require_tech(tech) {
+      return tech.symbol_1;
+    },
+    cost: {
+      mine: 3,
+    },
+    effect: {
+      turn: {
+        culture: 2,
+      },
+    },
+    round: 2,
+  },
+
+  public_well: {
+    name: '公共水井',
+    effect_info: '住房+2',
+    tech_info: '制陶业',
+    region_info: '住宅区',
+    require_region(category) {
+      return category.living;
+    },
+    require_tech(tech) {
+      return tech.construction_2;
+    },
+    cost: {
+      mine: 3,
+    },
+    effect: {
+      normal: {
+        housing: 2,
+      },
+    },
+    round: 2,
+  },
+
+  pottery_kiln: {
+    name: '陶器窑',
+    effect_info: '财富+1，矿石+2',
+    tech_info: '制陶业',
+    region_info: '矿场',
+    require_region(category) {
+      return category.mine;
+    },
+    require_tech(tech) {
+      return tech.construction_2;
+    },
+    cost: {
+      mine: 4,
+    },
+    effect: {
+      turn: {
+        wealth: 1,
+        mine: 2,
+      },
+    },
+    round: 2,
+  },
+
   library: {
     name: '图书馆',
     effect_info: '文化+3；施法人口+1；可以抄录卷轴',
@@ -493,7 +584,7 @@ export const BUILDING = {
       return category.academy;
     },
     require_tech(tech) {
-      return tech.literature_1;
+      return tech.literature_2;
     },
     cost: {
       mine: 5,
@@ -504,6 +595,51 @@ export const BUILDING = {
       },
     },
     round: 2,
+  },
+
+  clay_tablet_house: {
+    name: '泥板书屋',
+    effect_info: '文化+3',
+    tech_info: '记录',
+    region_info: '学院区',
+    require_region(category) {
+      return category.academy;
+    },
+    require_tech(tech) {
+      return tech.literature_1;
+    },
+    cost: {
+      mine: 4,
+    },
+    effect: {
+      turn: {
+        culture: 3,
+      },
+    },
+    round: 2,
+  },
+
+  scribe_school: {
+    name: '书记官学堂',
+    effect_info: '文化+3，财富+1',
+    tech_info: '记录',
+    region_info: '学院区',
+    require_region(category) {
+      return category.academy;
+    },
+    require_tech(tech) {
+      return tech.literature_1;
+    },
+    cost: {
+      mine: 6,
+    },
+    effect: {
+      turn: {
+        culture: 3,
+        wealth: 1,
+      },
+    },
+    round: 4,
   },
   toilet: {
     name: '厕所',
@@ -580,6 +716,29 @@ export const BUILDING = {
     round: 3,
   },
 
+  bronze_workshop: {
+    name: '铜器工坊',
+    effect_info: '魔石+1，财富+1',
+    tech_info: '冶炼',
+    region_info: '矿场',
+    require_region(category) {
+      return category.mine;
+    },
+    require_tech(tech) {
+      return tech.smelting_1;
+    },
+    cost: {
+      mine: 6,
+    },
+    effect: {
+      turn: {
+        magic: 1,
+        wealth: 1,
+      },
+    },
+    round: 4,
+  },
+
   furnace: {
     name: '熔炉',
     effect_info: '矿石+2，魔石+1；加工品槽位+1',
@@ -606,13 +765,13 @@ export const BUILDING = {
   granary: {
     name: '粮仓',
     effect_info: '食物+4；繁育人口消耗食物-2',
-    tech_info: '制陶',
+    tech_info: '养殖',
     region_info: '住宅区 农田',
     require_region(category) {
       return category.living || category.farm;
     },
     require_tech(tech) {
-      return tech.construction_2;
+      return tech.farming_3;
     },
     cost: {
       mine: 4,
@@ -722,9 +881,32 @@ export const BUILDING = {
     round: 3,
   },
 
+  ancestor_altar: {
+    name: '祖灵祭坛',
+    effect_info: '文化+1，魔石+1',
+    tech_info: '神秘主义',
+    region_info: '圣地',
+    require_region(category) {
+      return category.holy;
+    },
+    require_tech(tech) {
+      return tech.occultism_1;
+    },
+    cost: {
+      mine: 4,
+    },
+    effect: {
+      turn: {
+        culture: 1,
+        magic: 1,
+      },
+    },
+    round: 3,
+  },
+
   plaza: {
     name: '广场',
-    effect_info: '财富+3，文化+4',
+    effect_info: '财富+2，文化+3',
     tech_info: '早期帝国',
     region_info: '主城区 住宅区',
     require_region(category) {
@@ -734,15 +916,38 @@ export const BUILDING = {
       return tech.country_1;
     },
     cost: {
-      mine: 3,
+      mine: 4,
     },
     effect: {
       turn: {
-        wealth: 3,
-        culture: 4,
+        wealth: 2,
+        culture: 3,
       },
     },
-    round: 2,
+    round: 4,
+  },
+
+  tribal_council: {
+    name: '部落议事场',
+    effect_info: '文化+2，财富+1',
+    tech_info: '占卜',
+    region_info: '主城区',
+    require_region(category) {
+      return category.main;
+    },
+    require_tech(tech) {
+      return tech.occultism_2;
+    },
+    cost: {
+      mine: 5,
+    },
+    effect: {
+      turn: {
+        culture: 2,
+        wealth: 1,
+      },
+    },
+    round: 3,
   },
 
   underworld_gate: {

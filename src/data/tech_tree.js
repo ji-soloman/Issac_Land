@@ -49,7 +49,7 @@ export const TECH_TREE = {
   },
   construction_2: {
     name: '制陶业',
-    info: '解锁建筑【粮仓】\n解锁奇观【金字塔】',
+    info: '解锁建筑【公共水井】\n解锁建筑【陶器窑】',
     location: [2, 5],
     cost: {},
     requires: ['construction_3'],
@@ -93,6 +93,7 @@ export const TECH_TREE = {
   },
   fishing_1: {
     name: '捕鱼',
+    info: '解锁建筑【鱼塘】',
     location: [1, 2],
     cost: {},
     effect: [],
@@ -100,6 +101,16 @@ export const TECH_TREE = {
     era: 'primitive',
     color: 'green',
     icon: 'assets/tech_tree/icon/fish.png',
+  },
+  symbol_1: {
+    name: '符号',
+    info: '解锁建筑【传说壁画】',
+    location: [2, 2], // 捕鱼右边
+    cost: {},
+    effect: [],
+    requires: ['religion_1'],
+    era: 'primitive',
+    color: 'green',
   },
   riding_1: {
     name: '骑术',
@@ -114,7 +125,7 @@ export const TECH_TREE = {
   },
   farming_3: {
     name: '养殖',
-    info: '可以提取物产',
+    info: '解锁建筑【粮仓】',
     location: [2, 1],
     cost: {},
     effect: [],
@@ -155,8 +166,8 @@ export const TECH_TREE = {
   // },
   country_1: {
     name: '早期帝国',
-    info: '解锁建筑【广场】',
-    location: [6, 3],
+    info: '解锁建筑【广场】\n解锁奇观【金字塔】',
+    location: [5, 3],
     cost: { wealth: 5 },
     effect: [],
     requires: ['leadership_2', 'religion_2'],
@@ -166,7 +177,7 @@ export const TECH_TREE = {
   },
   occultism_1: {
     name: '神秘主义',
-    info: '解锁奇观【巨石阵】',
+    info: '解锁建筑【祖灵祭坛】\n解锁奇观【巨石阵】',
     location: [5, 2],
     cost: {},
     effect: [],
@@ -176,7 +187,7 @@ export const TECH_TREE = {
   },
   occultism_2: {
     name: '占卜',
-    info: '解锁奇迹【神谕所】',
+    info: '解锁建筑【部落议事场】\n解锁奇迹【神谕所】',
     location: [6, 2],
     cost: {},
     effect: [],
@@ -204,6 +215,16 @@ export const TECH_TREE = {
     era: 'primitive',
     color: 'green',
   },
+  smelting_1: {
+    name: '冶炼',
+    info: '解锁建筑【铜器工坊】',
+    location: [5, 5], // 伐木右边
+    cost: {},
+    effect: [],
+    requires: ['construction_4'],
+    era: 'primitive',
+    color: 'green',
+  },
   sports_2: {
     name: '投掷',
     info: '解锁兵组【投石手】',
@@ -215,9 +236,9 @@ export const TECH_TREE = {
     color: 'green',
   },
   literature_1: {
-    name: '著作',
-    info: '解锁区域【学院区】\n解锁建筑【图书馆】',
-    location: [7, 3],
+    name: '记录',
+    info: '解锁区域【学院区】\n解锁建筑【泥板书屋】\n解锁建筑【书记官学堂】',
+    location: [6, 3],
     cost: { culture: 5 }, // 加上时代固定文化 5 后，总消耗 = 10文化
     effect: [],
     requires: ['country_1'],
@@ -228,10 +249,10 @@ export const TECH_TREE = {
   boating_1: {
     name: '造船术',
     info: '解锁区域【港口】\n解锁兵组【划桨小船】',
-    location: [5, 5],
+    location: [3, 4], // 制陶业的下一级，和【工具】同一列、在它上面一行
     cost: {},
     effect: [],
-    requires: ['construction_4'],
+    requires: ['construction_2'],
     era: 'primitive',
     color: 'green',
     icon: 'assets/tech_tree/icon/navigation.png',
@@ -239,7 +260,7 @@ export const TECH_TREE = {
   convey_1: {
     name: '开拓',
     info: '解锁兵组【移民星舟】',
-    location: [7, 4],
+    location: [6, 4],
     cost: { culture: 5, wealth: 10, food: 10 }, // 加上时代固定文化 5 后，总消耗 = 10文化 + 10财富 + 10食物
     effect: [],
     requires: ['country_1', 'boating_1'],
@@ -298,6 +319,17 @@ export const TECH_TREE = {
     era: 'slave',
     color: 'blue',
   },
+  literature_2: {
+    name: '著作',
+    info: '解锁建筑【图书馆】',
+    location: [10, 2], // 管理右边
+    cost: {},
+    effect: [],
+    requires: ['management_1'],
+    era: 'slave',
+    color: 'blue',
+    icon: 'assets/tech_tree/icon/literature.png',
+  },
   agronomy_1: {
     name: '农学',
     info: '暂无',
@@ -330,7 +362,7 @@ export const TECH_TREE = {
   },
   arrow_1: {
     name: '弓弦',
-    info: '解锁建筑【猎人小屋】\n解锁建筑【靶场】',
+    info: '解锁建筑【猎人小屋】\n解锁建筑【靶场】\n解锁兵组【长弓手】',
     location: [8, 4],
     cost: {},
     effect: [],
@@ -360,11 +392,11 @@ export const TECH_TREE = {
   },
   construction_6: {
     name: '铸造',
-    info: '解锁建筑【熔炉】',
+    info: '解锁建筑【熔炉】\n解锁兵组【长枪兵】',
     location: [8, 5],
     cost: {},
     effect: [],
-    requires: ['construction_5'],
+    requires: ['smelting_1'],
     era: 'slave',
     color: 'blue',
   },
@@ -451,7 +483,7 @@ export const TECH_TREE = {
   },
   gov_2: {
     name: '中央集权',
-    info: '解锁升级区域【王城】',
+    info: '解锁升级区域【王城】\n解锁兵组【圣剑骑士】',
     location: [11, 3],
     cost: { wealth: 50, culture: 35, food: 50, mine: 50 }, // 加上时代固定文化 15 后，总消耗 = 50财富 + 50文化 + 50食物 + 50矿石
     effect: [],

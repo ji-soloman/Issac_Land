@@ -243,6 +243,101 @@ export const MILITARY_UNIT = {
       }
     }
   },
+  longbowman: {
+    name: "长弓手",
+    type: "ranged",
+    image: "assets/military/soliders/longbowman.jpg",
+    quality: 'good',
+    equipments: {},
+    basic_stats: {
+      physical_attack: 5,
+      spell_attack: 5,
+      hp: 20,
+      armor: 8,
+      physical_defense: 3,
+      magic_defense: 3,
+      mana: 6,
+      military_order: 3,
+    },
+    special_ability: {
+      archery: true,
+      hunyuan_power: true, // 被动：阴阳双箭
+    },
+    training: {
+      cost: {
+        population: 1,
+      },
+      round: 2,
+    },
+    filter: {
+      tech: {
+        arrow_1: true, // 弓弦
+      }
+    }
+  },
+  spearman: {
+    name: "长枪兵",
+    type: "fighting",
+    image: "assets/military/soliders/spearman.jpg",
+    quality: 'good',
+    equipments: {},
+    basic_stats: {
+      physical_attack: 8,
+      spell_attack: 2,
+      hp: 25,
+      armor: 5,
+      physical_defense: 3,
+      magic_defense: 3,
+      mana: 6,
+      military_order: 3,
+    },
+    special_ability: {
+      spear_thrust: true,
+    },
+    training: {
+      cost: {
+        population: 1,
+      },
+      round: 3,
+    },
+    filter: {
+      tech: {
+        construction_6: true, // 铸造
+      }
+    }
+  },
+  holy_knight: {
+    name: "圣剑骑士",
+    type: "fighting",
+    image: "assets/military/soliders/holy_knight.jpg",
+    quality: 'good',
+    equipments: {},
+    basic_stats: {
+      physical_attack: 8,
+      spell_attack: 0,
+      hp: 30,
+      armor: 5,
+      physical_defense: 4,
+      magic_defense: 4,
+      mana: 5,
+      military_order: 4,
+    },
+    special_ability: {
+      sword_judge: true,
+      fearless: true, // 被动：无畏
+    },
+    training: {
+      cost: {
+        population: 1,
+      },
+      round: 3,
+    },
+    filter: {
+      tech: {
+        gov_2: true, // 中央集权
+      }
+    }
+  },
   // disabled: true —— 暂时关闭：图鉴里照常显示，但科技要求显示【暂未开放】，无法训练（GM 也不行）
   Inquisition: {
     name: "宗教审判官",

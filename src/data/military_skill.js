@@ -229,6 +229,136 @@ export const MILITARY_SKILL = {
       return mainDmg; // 战斗记录展示主目标受到的伤害
     },
   },
+  archery: {
+    name: '天狼雕弓',
+    level: 2,
+    des: '攻击任意1名目标且结算时物理攻击额外+5，若其处于嘲讽状态则额外造成总伤害10%溅射的魔法伤害。',
+    cost: { mana: 2 },
+    // 能打到任意目标（没有 targeting：任意存活敌方、单目标，受嘲讽约束——有嘲讽单位时只能选嘲讽单位，正好触发溅射）
+    effect: (player) => (player.getEnemies().some(t => t.hasBuff?.(20)) ? 3 : 2),
+    term: {
+      buff: [20],
+      dam_3: true,
+    },
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const taunting = !!target.hasBuff?.(20); // 先记下攻击时目标是否处于【嘲讽】（buff key = 20）
+      const dmg = attackDmg(player);           // 一次攻击（含三元 / 元素 / 酸毒）
+      dmg.physical += 5;                       // 结算时物理攻击额外 +5
+      const result = player.dealDamage(target, dmg);
+      if (result.hit && taunting) {
+        // 溅射：目标前后相邻的各 1 个（描述没写数量，按默认 1），魔法伤害 = 这次总伤害的 10%
+        const splash = Math.round(result.total * 0.1);
+        if (splash > 0) player.getNearbyTroops(target, 1).forEach(t => player.dealDamage(t, { magic: splash }));
+      }
+      return dmg;
+    },
+  },
+  sword_judge: {
+    name: '圣剑裁决',
+    level: 2,
+    des: '攻击1名站位前3的目标，结算时物理攻击额外+5且无法造成魔法伤害；若自身当前的护甲不大于最大体力的一半，则造成伤害的10%为自身增加等额护甲。',
+    cost: { mana: 2 },
+    // 自身护甲偏低时还能回护甲，收益更高
+    effect: (player) => ((player.currentArmor ?? 0) <= (player.maxHp ?? player.stats?.hp ?? 0) / 2 ? 3 : 2),
+    targeting: {
+      // 站位前 3：目标在自己队伍站位队列里（只数存活的）排在前 3 名
+      filter: (player, candidate) => {
+        const alive = (candidate.owner?.troops ?? []).filter(t => t.isAlive?.());
+        const idx = alive.indexOf(candidate);
+        return idx !== -1 && idx < 3;
+      },
+      count: 1,
+    },
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      dmg.physical += 5; // 结算时物理攻击额外 +5
+      dmg.magic = 0;     // 无法造成魔法伤害
+      // 判定"自身当前护甲不大于最大体力的一半"用出手时的护甲
+      const lowArmor = (player.currentArmor ?? 0) <= (player.maxHp ?? player.stats?.hp ?? 0) / 2;
+      const result = player.dealDamage(target, dmg);
+      if (result.hit && lowArmor) {
+        const gain = Math.round(result.total * 0.1);
+        if (gain > 0) player.grantArmor(player, gain);
+      }
+      return dmg;
+    },
+  },
+  hunyuan_power: {
+    name: '阴阳双箭',
+    type: 'passive',
+    level: 2,
+    des: '自身物理攻击大于魔法攻击时，三元攻击+2；自身魔法攻击大于物理攻击时，元素攻击+2。',
+    /**
+     * 属性加成（battleSystem.js Player.getStat 会汇总所有技能的 statBonus）：
+     * 比较的是兵组自身的物理攻击 / 魔法攻击（stats 里的数值），两者相等时都不加。
+     * 战斗中每次取属性时实时判断，物理 / 魔法攻击变化后加成也会跟着变。
+     */
+    statBonus(player, key) {
+      const phys = Number(player.stats?.physical_attack) || 0;
+      const magic = Number(player.stats?.spell_attack) || 0;
+      if (key === 'trinity_attack' && phys > magic) return 2;
+      if (key === 'element_attack' && magic > phys) return 2;
+      return 0;
+    },
+  },
+  fearless: {
+    name: '无畏',
+    type: 'passive',
+    level: 2,
+    des: '本场战斗体力首次低于50%时，进入2轮【皇威】状态。',
+    term: {
+      buff: [13],
+    },
+    // 每次扣体力后（battleSystem.js _applyDamage 的 onAfterHpLoss 钩子）检查；
+    // 每场战斗只触发一次：用兵组实例上的 _fearlessUsed 标记（兵组实例每场战斗新建，自然按场重置）
+    trigger: {
+      onAfterHpLoss(player) {
+        if (player._fearlessUsed) return;
+        const maxHp = player.maxHp ?? player.stats?.hp ?? 0;
+        if (!(maxHp > 0) || (player.currentHp ?? 0) >= maxHp * 0.5) return;
+        player._fearlessUsed = true;
+        player.log(`${player.displayName}的【无畏】发动`);
+        player.applyBuff(player, 13, 2); // 皇威（buff key = 13）
+      },
+    },
+  },
+  spear_thrust: {
+    name: '长枪突刺',
+    level: 2,
+    des: '攻击对方站位第3的目标（若对方人数少于3则改为攻击最后1名目标），并对路径上穿过的目标造成此次伤害中物理伤害1/2的物理伤害（以此法额外造成的物理伤害不大于自身物理攻击的2倍）。',
+    cost: { mana: 2 },
+    // 路径上能穿过的目标越多越划算（最多穿过 2 个）
+    effect: (player) => {
+      const alive = (player.getFrontmostEnemies()[0]?.owner?.troops ?? []).filter(t => t.isAlive?.());
+      return 2 + Math.min(2, Math.max(0, alive.length - 1)) * 0.5;
+    },
+    // 目标由站位决定，自动执行，不需要选择
+    targeting: {
+      auto: true,
+    },
+    skill(player) {
+      // 对方站位：取敌方最前面一路的站位队列（多路并列时固定取第一路，同秘术·回旋），只数存活的
+      const front = player.getFrontmostEnemies()[0];
+      const alive = (front?.owner?.troops ?? []).filter(t => t.isAlive?.());
+      if (alive.length === 0) return { physical: 0, magic: 0 };
+      const target = alive[Math.min(2, alive.length - 1)]; // 第 3 个；不足 3 个打最后 1 个
+      const path = alive.slice(0, alive.indexOf(target));  // 路径上穿过的目标（目标前面的）
+
+      const dmg = attackDmg(player); // 一次攻击（含三元 / 元素 / 酸毒）
+      const result = player.dealDamage(target, dmg);
+      if (result.hit && path.length > 0) {
+        // 穿透：这次实际造成的物理伤害的 1/2，且不超过自身物理攻击的 2 倍
+        const cap = Math.round((player.stats?.physical_attack ?? 0) * 2);
+        const pierce = Math.min(cap, Math.round((result.components?.physical ?? 0) / 2));
+        if (pierce > 0) path.forEach(t => player.dealDamage(t, { physical: pierce }));
+      }
+      return dmg;
+    },
+  },
   Ninjutsu: {
     name: '秘术·回旋',
     level: 4,

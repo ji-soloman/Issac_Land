@@ -444,6 +444,14 @@ export class ActionListSystem {
     if (key.startsWith('train_soldier_')) {
       const unitName = MILITARY_UNIT[actionData.unitKey]?.name ?? actionData.unitKey;
       markedIntro = `开始训练{{【${unitName}】}}`;
+    } else if (key.startsWith('explore_near_')) {
+      // actionData: { soldier, gridId, mainGridId }，见 gridMainOtherFunctions.js 探索周边
+      const detail = this.saveData.military[actionData.soldier];
+      const unitName = MILITARY_UNIT[detail?.name]?.name || detail?.name || actionData.soldier;
+      markedIntro = `{{${unitName}}}开始探索主城周边区域`;
+    } else if (key.startsWith('explore_far_')) {
+      // 开拓远方（移民星舟出发），actionData: { soldier, gridId }，见 gridMainOtherFunctions.js
+      markedIntro = `{{${this._soldierName(actionData.soldier)}}}继续向远方行驶`;
     } else if (key.startsWith('dungeon_')) {
       // actionData: { dungeonId, result? }，见 dungeonSelector.js _startBattle/onEnd
       const dungeonName = DUNGEON[actionData.dungeonId]?.name ?? actionData.dungeonId;
@@ -552,6 +560,10 @@ export class ActionListSystem {
    */
   createOtherActionItem(parentContainer, x, y, width, height, key, actionData, color) {
     let markedIntro = key;
+    // 移民星舟继续行驶（gridPanel.js 里加入的"其他行动"，type: 'explore_continue'）
+    if (actionData?.type === 'explore_continue') {
+      markedIntro = `{{${this._soldierName(actionData.soldier)}}}继续向远方行驶`;
+    }
 
     // UI 背景绘制
     const itemBg = this.scene.add.rectangle(x, y + height / 2, width, height, 0x3a3a3a, 0.8);
@@ -587,6 +599,12 @@ export class ActionListSystem {
       container.add(txt);
       currentX += txt.width; // 动态计算下一个片段的起始位置
     });
+  }
+
+  /** 兵组显示名：优先用兵种模板名，模板缺失时退回兵组自己存的 name，再退回 soldierId 本身 */
+  _soldierName(soldierId) {
+    const detail = this.saveData.military?.[soldierId];
+    return MILITARY_UNIT[detail?.name]?.name || detail?.name || soldierId;
   }
 
   getGridName(gridId) {

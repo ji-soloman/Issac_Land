@@ -17,7 +17,8 @@ import { GridPanel } from '../view/system/gridPanel.js';
 import { CreateWonder } from '../view/system/createWonder.js';
 import { CreateRegion } from '../view/system/createRegion.js';
 import { CreateBuilding } from '../view/system/createBuilding.js';
-import { GridMainOtherFunctions } from '../view/system/gridMainOtherFunctions.js';
+import { GridMainOtherFunctions, showExploreNearResults } from '../view/system/gridMainOtherFunctions.js';
+import { pickExploreNearEvent, rollExploreNear, applyExploreNearReward } from '../data/explore_event.js';
 
 import { terrain } from '../data/terrain.js';
 import { LeftSideBar } from '../scene/leftSideBar.js';
@@ -247,6 +248,7 @@ export class GameScene extends Phaser.Scene {
       }
 
       //2.结算当前回合行动事件
+      const exploreNearReports = []; // 【探索周边】的结果，第 13 步弹窗展示
       for (const [actionType, params] of Object.entries(result)) {
         switch (actionType) {
           case 'military':
@@ -263,6 +265,25 @@ export class GameScene extends Phaser.Scene {
                     data.map.grids[gridId].terrain = terrain;
                   }
                   break;
+              }
+              // 【探索周边】：投 1D6（解锁【信仰】+1）触发事件、发放奖励，被探索的格子视为已解锁（野地，同移民星舟开拓），清除斥候状态
+              if (actionMilitary.startsWith('explore_near_')) {
+                const scout = data.military[param.soldier];
+                if (scout) delete scout.currentStatus;
+                const terrainKey = MAPS.grids?.[param.gridId]?.type;
+                const roll = rollExploreNear(data);
+                // 从该点数的事件组里抽一个，格子地形"更容易出现的材料"权重更高（见 data/explore_event.js）
+                const event = pickExploreNearEvent(roll.total, typeof terrainKey === 'string' ? terrainKey : null);
+                const rewardText = applyExploreNearReward(data, event?.reward);
+                if (param.gridId && !data.map.grids[param.gridId]) {
+                  data.map.grids[param.gridId] = { region: null, buildings: {}, products: {} };
+                }
+                exploreNearReports.push({
+                  terrainName: (typeof terrainKey === 'string' ? terrain[terrainKey]?.name : null) ?? '未知地形',
+                  unitName: MILITARY_UNIT[scout?.name]?.name ?? '斥候',
+                  roll, event, rewardText,
+                  items: event?.reward?.item ?? null, // 结果弹窗里显示物品图标
+                });
               }
               // 【征集资源】：写入资源并清除士兵状态
               if (actionMilitary.startsWith('get_resource_')) {
@@ -375,6 +396,20 @@ export class GameScene extends Phaser.Scene {
           if (Object.keys(gridsInfo.createBuilding).length === 0) {
             delete gridsInfo.createBuilding;
           }
+        }
+      }
+
+      // 3.4【移民星舟行驶上限】已经行驶满 12 格（visitedGrids 含起始格，同 gridPanel 的 maxTravel）的移民星舟，
+      // 回合结算时直接解散，不必等建城；它驻扎的格点保留为已发现的野地，只清掉 soldier 字段
+      const MIGRATION_MAX_TRAVEL = 12;
+      const expiredShips = [];
+      for (const [sid, s] of Object.entries(data.military ?? {})) {
+        if (!MILITARY_UNIT[s?.name]?.special_ability?.migration) continue;
+        if ((s.visitedGrids?.length ?? 0) < MIGRATION_MAX_TRAVEL) continue;
+        expiredShips.push(MILITARY_UNIT[s.name]?.name ?? s.name);
+        delete data.military[sid];
+        for (const g of Object.values(data.map?.grids ?? {})) {
+          if (g?.soldier === sid) delete g.soldier;
         }
       }
 
@@ -502,7 +537,12 @@ export class GameScene extends Phaser.Scene {
         const names = popUpkeepShort.map(r => r.name).join('、');
         tipLines.push(`${names}的人口消耗不足，${lost}个人口本回合不产生税收`);
       }
+      if (expiredShips.length > 0) {
+        tipLines.push(`${[...new Set(expiredShips)].join('、')}已行驶满 ${MIGRATION_MAX_TRAVEL} 格，已解散`);
+      }
       if (tipLines.length > 0) game.showTips(this, tipLines.join('\n'));
+      // 14.【探索周边】结果弹窗
+      showExploreNearResults(this, exploreNearReports);
     });
 
   }

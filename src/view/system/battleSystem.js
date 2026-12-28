@@ -603,6 +603,8 @@ export class BattleSystem {
    *                           （例如被召唤，或者未来任何让这个兵组"重新登场"的
    *                           效果），这个兵组自己单独触发一次，见 _summonTroop。
    *                           游戏开始时就在场上的初始兵组不会触发这个节点。
+   *   'onAfterHpLoss'      —— 受到伤害扣了体力、且还活着时触发（见 _applyDamage），
+   *                           例如【无畏】"本场战斗体力首次低于50%时……"。
    * 新增一个"游戏开始时"或"自身登场时"生效的技能（例如嘲讽——为自身施加永久的
    * 嘲讽buff，见 military_skill.js），只需要在 military_skill.js 对应条目的
    * trigger 对象里补充同名函数即可自动接入，不需要改动这里的调用方。
@@ -3506,6 +3508,8 @@ export class BattleSystem {
     if (remaining > 0) {
       target.currentHp = Math.max(0, (target.currentHp ?? 0) - remaining);
       this._updateHpBar(record);
+      // 技能钩子：扣血后还活着时触发 trigger.onAfterHpLoss（例如圣剑骑士的被动【无畏】：体力首次低于50%进入皇威）
+      if (target.currentHp > 0) this._fireSkillHook('onAfterHpLoss', target);
     }
 
     // 血量归零：这里只标记为"待处理阵亡"，不立即清空buff/播报/变灰、也不阻塞任何游戏判定流程——
@@ -3755,7 +3759,15 @@ class Player {
    * 取自己某个属性的最终数值（见 military_unit.js 的 getFinalStat）。
    */
   getStat(key) {
-    return getFinalStat(this.stats, key);
+    let v = getFinalStat(this.stats, key);
+    // 技能提供的属性加成：技能在 military_skill.js 里声明 statBonus(player, key) => 加成数值
+    // （例如长弓手的被动【阴阳双箭】按物理 / 魔法攻击的大小给三元或元素攻击 +2），战斗中实时计算
+    for (const k of Object.keys(this.ability ?? {})) {
+      if (!this.ability[k]) continue;
+      const fn = MILITARY_SKILL[k]?.statBonus;
+      if (typeof fn === 'function') v += Number(fn(this, key)) || 0;
+    }
+    return v;
   }
 
   /** setStation 的简便写法：把目标移动到队伍最前面（站位下标0） */
