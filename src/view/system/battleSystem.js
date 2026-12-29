@@ -3811,7 +3811,8 @@ class Player {
    *   不传时按 DAMAGE_TYPE 的 ignoreArmor 规则自动判断（例如纯真实伤害会自动无视护甲）。
    *   attack: true = 这是一次【攻击】（普通攻击，或技能描述里"攻击目标 / 进行攻击"，等价于一次特殊的普攻），
    *   才减去目标的防御 / 抗性；不传 = 直接伤害（"对目标造成X伤害"、溅射、路径伤害等），不计算防御。
-   *   任何伤害：只要这次触发了某种伤害（传入值 > 0），最终这种伤害最低为 1（被寒冰护甲这类专用护盾完全挡住的除外）。
+   *   最低 1 点：只有【攻击】的伤害被目标的防御 / 抗性减到 0 以下时，才保底 1 点（攻 2 打防 3 → 1 点）；
+   *   之后被固定减伤 / 免疫 / 专用护盾减到 0 的，照样是 0（比如上面这 1 点再遇到 1 点物理减伤或物理免疫 → 0）。
    * @returns {{hit: boolean, total: number, components: Record<string, number>}}
    *   hit    — 这次攻击是否真正命中并结算了伤害；为 false 表示被"命中前"钩子拦截
    *            （目前没有任何 buff 会拦截，是为未来的闪避/无效攻击等效果预留的接口）。
@@ -3823,22 +3824,21 @@ class Player {
   dealDamage(target, components, options = {}) {
     if (!this.battle || !target) return { hit: false, total: 0, components: components ?? {} };
 
-    // 这次触发了哪些伤害类型（传入值 > 0）：最后结算时这些类型的伤害最低为 1
+    // 这次触发了哪些伤害类型（传入值 > 0）：【攻击】减完防御后这些类型最低 1 点
     const triggered = Object.keys(components ?? {}).filter(k => (Number(components[k]) || 0) > 0);
 
     // 第 1 步：防御。只有【攻击】（options.attack）才减去目标对应的防御属性（DAMAGE_TYPE.defense，没有就是 0）；
     // 直接伤害不减防御。之后才是百分比增减伤（下面的 onBeforeDamage 钩子），即 (攻击 - 防御 + 额外伤害) × 百分比
     components = applyDefense(components, target, options.attack === true);
-    // 减完防御后最低 1 点（这样专用护盾还能把这 1 点挡掉）
-    for (const k of triggered) components[k] = Math.max(1, components[k] ?? 0);
+    // 只有【攻击】被防御减少时才保底 1 点；之后的固定减伤 / 免疫 / 专用护盾可以再把它减到 0
+    if (options.attack === true) {
+      for (const k of triggered) components[k] = Math.max(1, components[k] ?? 0);
+    }
 
     // 第 1.5 步：专用护盾（寒冰护甲只挡元素伤害）先抵消，剩下的再算百分比增减伤。
     // 这里只算抵消量，确认攻击没有被取消之后才真正消耗
-    const beforeShield = components;
     const shieldCalc = calcShieldAbsorb(components, target);
     components = shieldCalc.components;
-    // 被专用护盾完全挡住的类型不算"最低 1 点"（伤害被护盾吃掉了）
-    const minOneKeys = triggered.filter(k => !((beforeShield?.[k] ?? 0) > 0 && (components?.[k] ?? 0) <= 0));
 
     // 命中判定/伤害修正钩子：伤害真正结算前，广播给场上所有 buff 一个介入机会——
     // 一是可以把 ctx.cancelled 置为 true 来"打断"这次攻击（例如未来的闪避效果）；
@@ -3876,11 +3876,6 @@ class Player {
     const roundedComponents = {};
     for (const key of Object.keys(components ?? {})) {
       roundedComponents[key] = Math.max(0, Math.round(components[key] ?? 0));
-    }
-    // 触发了的伤害类型最低 1 点（防御已经在前面保底 1 点；减伤把它压到 0.x 也按 1 点）。
-    // 被 buff 直接改成 0 的（免疫这种伤害）不保底，仍然是 0
-    for (const key of minOneKeys) {
-      if ((components?.[key] ?? 0) > 0) roundedComponents[key] = Math.max(1, roundedComponents[key] ?? 0);
     }
     components = roundedComponents;
 
