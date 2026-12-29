@@ -35,7 +35,7 @@ import { MILITARY_SKILL } from '../data/military_skill.js';
 import { ACADEMY_SKILL } from '../data/academy_skill.js';
 import { exportEraSnapshot, decryptSnapshot, pickTextFile, downloadText, buildEraDetails } from '../system/saveExport.js';
 import { DUNGEON } from '../data/dungeon.js';
-import { ERA, getNextEraMissions, markEraFlag } from '../data/era.js';
+import { ERA, getNextEraMissions, markEraFlag, isEraCapped } from '../data/era.js';
 import { WONDER } from '../data/wonder.js';
 import { ITEM, ITEM_ORDER, getItemPropertyLines } from '../data/item.js';
 import { GREAT_PEOPLE } from '../data/great_people.js';
@@ -2146,6 +2146,7 @@ export class GameScene extends Phaser.Scene {
     const info = getNextEraMissions(data, this);
     if (!info || info.missions.length === 0) return false;
     if (!info.missions.every(m => m.done)) return false;
+    if (isEraCapped(data, this)) return false; // 下一个时代还没开放（era.js 的 ERA_OPEN_LIMIT），不晋升
 
     data.process.era = info.nextKey;
     // 进入时代奖励：在晋升的这一刻直接发放进背包（和晋升结果在同一次存档里），

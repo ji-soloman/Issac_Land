@@ -273,6 +273,25 @@ export const ERA = {
 }
 
 /**
+ * 目前已经开放（内容做好了）的最后一个时代：玩家最多只能晋升到这个时代。
+ * 以后做好了新时代，把这里改成新时代的 key 即可。
+ */
+export const ERA_OPEN_LIMIT = 'attila';
+
+/**
+ * 是否到了"时代上限"：进入下一个时代的任务已经全部完成，但下一个时代还没开放（order 超过 ERA_OPEN_LIMIT）。
+ * 此时不能晋升，行动列表的【下一回合】按钮变成【时代上限】且不能点（见 actionList.js）。
+ * 下一个时代已经开放的，任务完成后照常在回合结算时晋升。
+ */
+export function isEraCapped(savedata, scene) {
+  const info = getNextEraMissions(savedata, scene);
+  if (!info || info.missions.length === 0) return false;
+  if (!info.missions.every(m => m.done)) return false;
+  const limit = ERA[ERA_OPEN_LIMIT]?.order ?? Infinity;
+  return (info.nextEra?.order ?? 0) > limit;
+}
+
+/**
  * 查询"进入下一个时代"的任务完成情况（顶部任务面板显示、回合末晋升判断共用同一份结果）。
  * @returns {{ nextKey: string, nextEra: object, missions: { id: string, info: string, done: boolean, current: number, target: number, gmPassed?: boolean }[] } | null}
  *          已经是最后一个时代时返回 null；下一个时代没有配置 mission 时 missions 为空数组。

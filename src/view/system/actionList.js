@@ -3,7 +3,7 @@ import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.
 import { MILITARY } from '../../data/military.js';
 import { MILITARY_UNIT } from '../../data/military_unit.js';
 import { MILITARY_SKILL } from '../../data/military_skill.js';
-import { ERA } from '../../data/era.js';
+import { ERA, isEraCapped } from '../../data/era.js';
 import { REGION } from '../../data/region.js';
 import { ACADEMY_SKILL } from '../../data/academy_skill.js';
 import { DUNGEON } from '../../data/dungeon.js';
@@ -177,7 +177,9 @@ export class ActionListSystem {
     const mCount = Object.keys(actionList.military || {}).length;
     const cCount = Object.keys(actionList.civil || {}).length;
     const oCount = Object.keys(actionList.others || {}).length;
-    const hasActions = (mCount + cCount + oCount) > 0;
+    // 时代上限：进入下个时代的任务全部完成、但下个时代还没开放（见 era.js isEraCapped）——不能再进入下一回合
+    const eraCapped = isEraCapped(this.saveData, this.scene);
+    const hasActions = (mCount + cCount + oCount) > 0 && !eraCapped;
 
     // 按钮样式配置
     const btnColor = hasActions ? 0x27ae60 : 0x555555; // 绿色 vs 灰色
@@ -193,7 +195,7 @@ export class ActionListSystem {
     // 圆角矩形效果
     btnContainer.add(bg);
 
-    const text = this.scene.add.text(0, 0, '下一回合', {
+    const text = this.scene.add.text(0, 0, eraCapped ? '时代上限' : '下一回合', {
       fontSize: '22px',
       fontFamily: 'Arial, sans-serif',
       color: txtColor,
