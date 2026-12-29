@@ -273,22 +273,26 @@ export const ERA = {
 }
 
 /**
- * 目前已经开放（内容做好了）的最后一个时代：玩家最多只能晋升到这个时代。
- * 以后做好了新时代，把这里改成新时代的 key 即可。
+ * 是否到了"时代上限"（行动列表的【下一回合】按钮变成【时代上限】且不能点，见 actionList.js）：
+ *   · 下一个时代完全没有配置任务（例如阿提拉 → 黑暗时代），或者已经是最后一个时代：直接锁住；
+ *   · 有任务没有完成条件（没写 filter / progress，例如只写了 info: '暂无' 的任务）：
+ *     等其它能完成的任务都完成了、只剩这种完成不了的任务时才锁住；在那之前照常进行下一回合。
+ * GM【通过时代任务】标记通过的任务算作已完成。所有任务都有完成条件的，照常在回合结算时晋升。
  */
-export const ERA_OPEN_LIMIT = 'attila';
-
-/**
- * 是否到了"时代上限"：进入下一个时代的任务已经全部完成，但下一个时代还没开放（order 超过 ERA_OPEN_LIMIT）。
- * 此时不能晋升，行动列表的【下一回合】按钮变成【时代上限】且不能点（见 actionList.js）。
- * 下一个时代已经开放的，任务完成后照常在回合结算时晋升。
- */
-export function isEraCapped(savedata, scene) {
-  const info = getNextEraMissions(savedata, scene);
-  if (!info || info.missions.length === 0) return false;
-  if (!info.missions.every(m => m.done)) return false;
-  const limit = ERA[ERA_OPEN_LIMIT]?.order ?? Infinity;
-  return (info.nextEra?.order ?? 0) > limit;
+export function isEraCapped(savedata) {
+  const currentOrder = ERA[savedata?.process?.era ?? 'primitive']?.order;
+  if (currentOrder == null) return false;
+  const nextEntry = Object.entries(ERA).find(([, era]) => era.order === currentOrder + 1);
+  if (!nextEntry) return true; // 已经是最后一个时代
+  const [nextKey, nextEra] = nextEntry;
+  const missions = Object.entries(nextEra.mission ?? {});
+  if (missions.length === 0) return true; // 下一个时代没有任务
+  const passed = savedata?.storage?.era_mission_pass?.[nextKey] ?? {};
+  const impossible = ([id, m]) => !passed[id] && typeof m?.filter !== 'function' && typeof m?.progress !== 'function';
+  if (!missions.some(impossible)) return false; // 都能完成：照常玩、照常晋升
+  // 有完成不了的：能完成的那些是否已经全部完成（完成情况和任务面板同一份 getNextEraMissions）
+  const done = new Map((getNextEraMissions(savedata)?.missions ?? []).map(m => [m.id, m.done]));
+  return missions.filter(e => !impossible(e)).every(([id]) => done.get(id));
 }
 
 /**

@@ -2146,7 +2146,7 @@ export class GameScene extends Phaser.Scene {
     const info = getNextEraMissions(data, this);
     if (!info || info.missions.length === 0) return false;
     if (!info.missions.every(m => m.done)) return false;
-    if (isEraCapped(data, this)) return false; // 下一个时代还没开放（era.js 的 ERA_OPEN_LIMIT），不晋升
+    if (isEraCapped(data)) return false; // 有不能完成的任务（见 era.js isEraCapped），不晋升
 
     data.process.era = info.nextKey;
     // 进入时代奖励：在晋升的这一刻直接发放进背包（和晋升结果在同一次存档里），

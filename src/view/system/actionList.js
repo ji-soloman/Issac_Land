@@ -177,8 +177,8 @@ export class ActionListSystem {
     const mCount = Object.keys(actionList.military || {}).length;
     const cCount = Object.keys(actionList.civil || {}).length;
     const oCount = Object.keys(actionList.others || {}).length;
-    // 时代上限：进入下个时代的任务全部完成、但下个时代还没开放（见 era.js isEraCapped）——不能再进入下一回合
-    const eraCapped = isEraCapped(this.saveData, this.scene);
+    // 时代上限：进入下个时代的任务里有不能完成的（没有任务 / 任务没有完成条件，见 era.js isEraCapped）——锁住下一回合
+    const eraCapped = isEraCapped(this.saveData);
     const hasActions = (mCount + cCount + oCount) > 0 && !eraCapped;
 
     // 按钮样式配置
