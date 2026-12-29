@@ -272,7 +272,8 @@ export const game = {
   /**
    * 科技槽上限（同时研究的科技数量）：
    *   存档基础值 tech_tree.tech_research_slot（新档 1；以后事件等“其他效果”直接加这个数）
-   *   + 已建成区域的 effect.normal.tech_research_slot（悟道台、尸解飞升坛 +1）
+   *   + 已建成区域的 effect.normal.tech_research_slot（悟道台、尸解飞升坛 +1，奥术之城 +2）
+   *     同一种区域配置了 tech_research_slot_max 的，这种区域合计最多加这么多（悟道台、尸解飞升坛建再多也只 +2）
    *   + 已建成建筑的 effect.normal.tech_research_slot
    * 槽位是永久类效果，驻扎没付起 / 被关闭也照样算。
    * @returns {{ total: number, parts: Array<{ source: string, value: number }> }}
@@ -281,9 +282,21 @@ export const game = {
     const base = Number(saveData?.tech_tree?.tech_research_slot ?? 1) || 0;
     const parts = [{ source: '基础', value: base }];
     let total = base;
-    const region = this.getRegionNormalSum(saveData, 'tech_research_slot');
-    total += region.total;
-    parts.push(...region.parts);
+    // 区域：按区域种类汇总，再按 tech_research_slot_max 封顶（槽位是永久类效果，驻扎没付起也照样算）
+    const byRegion = {};
+    for (const g of Object.values(saveData?.map?.grids ?? {})) {
+      const cfg = g?.region ? REGION[g.region] : null;
+      const v = cfg?.effect?.normal?.tech_research_slot;
+      const n = typeof v === 'function' ? v({ grid: g }) : v;
+      if (typeof n !== 'number' || Number.isNaN(n) || n === 0) continue;
+      byRegion[g.region] = (byRegion[g.region] ?? 0) + n;
+    }
+    for (const [rKey, sum] of Object.entries(byRegion)) {
+      const max = REGION[rKey]?.tech_research_slot_max;
+      const n = typeof max === 'number' ? Math.min(sum, max) : sum;
+      total += n;
+      parts.push({ source: REGION[rKey].name, value: n });
+    }
     for (const g of Object.values(saveData?.map?.grids ?? {})) {
       for (const [bKey, built] of Object.entries(g?.buildings ?? {})) {
         const v = built ? BUILDING[bKey]?.effect?.normal?.tech_research_slot : 0;

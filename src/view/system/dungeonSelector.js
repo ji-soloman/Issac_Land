@@ -15,7 +15,7 @@ import { saveSystem } from '../../system/saveSystem.js';
 // 解锁规则：
 //   1. 默认：通关上一关（按 DUNGEON 里的关卡顺序）才解锁；第一关始终解锁
 //   2. 额外前提：个别关卡除了"通关上一关"之外还要同时满足其他条件，写在下面的 EXTRA_UNLOCK 里
-//   3. GM 也不能绕过关卡锁（GM 绕过的只有副本入口的时代限制，见 military_ui.js）
+//   3. GM（saveData.gm === true）可以挑战任何关卡，不受关卡锁限制（副本入口的时代限制同样绕过，见 military_ui.js）
 // ─────────────────────────────────────────────
 
 // 额外解锁前提（和"通关上一关"同时满足才解锁）。格式：
@@ -55,6 +55,7 @@ export function getPrevDungeonId(id) {
 
 /** 关卡的未解锁原因：已解锁返回 null，未解锁返回要显示的提示文字 */
 export function getDungeonLockReason(saveData, id) {
+  if (saveData?.gm === true) return null; // GM：任何关卡都可以挑战
   const prevId = getPrevDungeonId(id);
   if (prevId != null && !isDungeonCleared(saveData, prevId)) {
     return `通关【${DUNGEON[prevId]?.name ?? prevId}】后解锁`;
@@ -312,7 +313,8 @@ export class DungeonSelector {
 
   _buildTroopGrid(width, height) {
     const military = this.saveData.military ?? {};
-    const entries   = Object.entries(military);
+    // 阵亡的兵组：只有 GM 能看到（显示为"阵亡"、不可选），普通玩家直接隐藏
+    const entries   = Object.entries(military).filter(([, s]) => this.saveData.gm === true || !s?.dead);
 
     const cardW = 130, cardH = 150, gap = 16;
     const cols  = Math.max(1, Math.floor((width - 100) / (cardW + gap)));

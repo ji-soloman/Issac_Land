@@ -1253,6 +1253,30 @@ export const BUILDING = {
     round: 3,
   },
 
+  cage_net: {
+    name: '笼网',
+    effect_info: '食物+3，财富+1',
+    tech_info: '潮汐',
+    region_info: '农田',
+    require_region(category) {
+      return category.farm;
+    },
+    require_tech(tech) {
+      return tech.tide_1;
+    },
+    cost: {
+      mine: 4,
+      food: 2,
+    },
+    effect: {
+      turn: {
+        food: 3,
+        wealth: 1,
+      },
+    },
+    round: 2,
+  },
+
   stable: {
     name: '马厩',
     effect_info: '住房+4；骑兵人口+4，野兽人口+4',
@@ -1367,6 +1391,77 @@ export const BUILDING = {
       },
     },
     round: 5,
+  },
+
+  // ── 小亚细亚之战新增 ──
+  water_mill: {
+    name: '水磨坊',
+    effect_info: '食物+4',
+    tech_info: '建筑学',
+    region_info: '农田',
+    require_region(category) {
+      return category.farm;
+    },
+    require_tech(tech) {
+      return tech.architecture_1;
+    },
+    cost: {
+      mine: 5,
+      food: 3,
+    },
+    effect: {
+      turn: {
+        food: 4,
+      },
+    },
+    round: 2,
+  },
+
+  temple_street: {
+    name: '庙街',
+    effect_info: '财富+2，文化+2',
+    tech_info: '节庆',
+    region_info: '贸易区',
+    require_region(category) {
+      return category.trade;
+    },
+    require_tech(tech) {
+      return tech.festival_1;
+    },
+    cost: {
+      mine: 6,
+      wealth: 1,
+    },
+    effect: {
+      turn: {
+        wealth: 2,
+        culture: 2,
+      },
+    },
+    round: 3,
+  },
+
+  dance_hall: {
+    name: '舞馆',
+    effect_info: '文化+3',
+    tech_info: '节庆',
+    region_info: '娱乐区',
+    require_region(category) {
+      return category.entertainment;
+    },
+    require_tech(tech) {
+      return tech.festival_1;
+    },
+    cost: {
+      mine: 6,
+      culture: 3,
+    },
+    effect: {
+      turn: {
+        culture: 3,
+      },
+    },
+    round: 3,
   },
 
   curved_plow_workshop: {
@@ -1563,5 +1658,384 @@ export const BUILDING = {
       },
     },
     round: 3,
+  },
+
+  // ── 帝国时代新增 ──
+  textile_mill: {
+    name: '纺织坊',
+    effect_info: '财富+3',
+    tech_info: '纺车',
+    region_info: '贸易区',
+    require_region(category) {
+      return category.trade;
+    },
+    require_tech(tech) {
+      return tech.spinning_1;
+    },
+    cost: {
+      mine: 7,
+      food: 3,
+    },
+    effect: {
+      turn: {
+        wealth: 3,
+      },
+    },
+    round: 3,
+  },
+
+  cavalry_armor_workshop: {
+    name: '骑甲作坊',
+    effect_info: '矿石+2',
+    tech_info: '纺车',
+    region_info: '军事区',
+    require_region(category) {
+      return category.military;
+    },
+    require_tech(tech) {
+      return tech.spinning_1;
+    },
+    cost: {
+      mine: 10,
+      wealth: 1,
+    },
+    effect: {
+      turn: {
+        mine: 2,
+      },
+    },
+    round: 4,
+  },
+
+  sail_workshop: {
+    name: '风帆坊',
+    effect_info: '财富+2，矿石+1',
+    tech_info: '纺车',
+    region_info: '贸易区',
+    require_region(category) {
+      return category.trade;
+    },
+    require_tech(tech) {
+      return tech.spinning_1;
+    },
+    cost: {
+      mine: 8,
+      wealth: 1,
+    },
+    effect: {
+      turn: {
+        wealth: 2,
+        mine: 1,
+      },
+    },
+    round: 3,
+  },
+
+  hippodrome: {
+    name: '赛马场',
+    effect_info: '文化+3',
+    tech_info: '竞技精神',
+    region_info: '娱乐区',
+    require_region(category) {
+      return category.entertainment;
+    },
+    require_tech(tech) {
+      return tech.sports_1;
+    },
+    cost: {
+      mine: 12,
+      wealth: 2,
+    },
+    effect: {
+      turn: {
+        culture: 3,
+      },
+    },
+    round: 4,
+  },
+
+  ball_court: {
+    name: '球场',
+    effect_info: '文化+2，财富+2',
+    tech_info: '竞技精神',
+    region_info: '娱乐区',
+    require_region(category) {
+      return category.entertainment;
+    },
+    require_tech(tech) {
+      return tech.sports_1;
+    },
+    cost: {
+      mine: 9,
+      wealth: 1,
+    },
+    effect: {
+      turn: {
+        culture: 2,
+        wealth: 2,
+      },
+    },
+    round: 3,
+  },
+
+  church: {
+    name: '教堂',
+    effect_info: '文化+3，魔石+1',
+    tech_info: '多神制',
+    region_info: '圣地',
+    require_region(category) {
+      return category.holy;
+    },
+    require_tech(tech) {
+      return tech.polytheism_1;
+    },
+    cost: {
+      mine: 10,
+      magic: 1,
+    },
+    effect: {
+      turn: {
+        culture: 3,
+        magic: 1,
+      },
+    },
+    round: 4,
+  },
+
+  governor_mansion: {
+    name: '总督府',
+    effect_info: '财富+4',
+    tech_info: '殖民',
+    region_info: '主城区',
+    require_region(category) {
+      return category.main;
+    },
+    require_tech(tech) {
+      return tech.colony_1;
+    },
+    cost: {
+      mine: 12,
+      wealth: 2,
+    },
+    effect: {
+      turn: {
+        wealth: 4,
+      },
+    },
+    round: 4,
+  },
+
+  guard_camp: {
+    name: '守卫营',
+    effect_info: '矿石+2，文化+1',
+    tech_info: '殖民',
+    region_info: '军事区',
+    require_region(category) {
+      return category.military;
+    },
+    require_tech(tech) {
+      return tech.colony_1;
+    },
+    cost: {
+      mine: 8,
+      food: 3,
+    },
+    effect: {
+      turn: {
+        mine: 2,
+        culture: 1,
+      },
+    },
+    round: 3,
+  },
+
+  fortress: {
+    name: '堡垒',
+    effect_info: '矿石+3',
+    tech_info: '军团制度',
+    region_info: '军事区',
+    require_region(category) {
+      return category.military;
+    },
+    require_tech(tech) {
+      return tech.legion_1;
+    },
+    cost: {
+      mine: 14,
+      wealth: 1,
+    },
+    effect: {
+      turn: {
+        mine: 3,
+      },
+    },
+    round: 4,
+  },
+
+  drill_ground: {
+    name: '校场',
+    effect_info: '文化+2，矿石+1',
+    tech_info: '军团制度',
+    region_info: '军事区',
+    require_region(category) {
+      return category.military;
+    },
+    require_tech(tech) {
+      return tech.legion_1;
+    },
+    cost: {
+      mine: 9,
+      food: 2,
+    },
+    effect: {
+      turn: {
+        culture: 2,
+        mine: 1,
+      },
+    },
+    round: 3,
+  },
+
+  cemetery: {
+    name: '墓地',
+    effect_info: '文化+2',
+    tech_info: '丧葬',
+    region_info: '圣地',
+    require_region(category) {
+      return category.holy;
+    },
+    require_tech(tech) {
+      return tech.funeral_1;
+    },
+    cost: {
+      mine: 6,
+      food: 2,
+    },
+    effect: {
+      turn: {
+        culture: 2,
+      },
+    },
+    round: 2,
+  },
+
+  mourning_hall: {
+    name: '灵堂',
+    effect_info: '文化+1，魔石+1',
+    tech_info: '丧葬',
+    region_info: '圣地',
+    require_region(category) {
+      return category.holy;
+    },
+    require_tech(tech) {
+      return tech.funeral_1;
+    },
+    cost: {
+      mine: 8,
+      magic: 1,
+    },
+    effect: {
+      turn: {
+        culture: 1,
+        magic: 1,
+      },
+    },
+    round: 3,
+  },
+
+  // ── 阿提拉新增 ──
+  drafting_office: {
+    name: '制图所',
+    effect_info: '文化+3，财富+1',
+    tech_info: '绘图',
+    region_info: '工业区',
+    require_region(category) {
+      return category.industry;
+    },
+    require_tech(tech) {
+      return tech.drawing_1;
+    },
+    cost: {
+      mine: 8,
+      culture: 3,
+    },
+    effect: {
+      turn: {
+        culture: 3,
+        wealth: 1,
+      },
+    },
+    round: 3,
+  },
+
+  dry_dock: {
+    name: '干船坞',
+    effect_info: '财富+3，矿石+2',
+    tech_info: '绘图',
+    region_info: '港口',
+    require_region(category) {
+      return category.harbor;
+    },
+    require_tech(tech) {
+      return tech.drawing_1;
+    },
+    cost: {
+      mine: 12,
+      wealth: 2,
+    },
+    effect: {
+      turn: {
+        wealth: 3,
+        mine: 2,
+      },
+    },
+    round: 4,
+  },
+
+  workshop: {
+    name: '工坊',
+    effect_info: '矿石+3，财富+1',
+    tech_info: '工匠',
+    region_info: '工业区',
+    require_region(category) {
+      return category.industry;
+    },
+    require_tech(tech) {
+      return tech.craftsman_1;
+    },
+    cost: {
+      mine: 9,
+      food: 2,
+    },
+    effect: {
+      turn: {
+        mine: 3,
+        wealth: 1,
+      },
+    },
+    round: 3,
+  },
+
+  blacksmith: {
+    name: '铁匠铺',
+    effect_info: '矿石+4',
+    tech_info: '炼钢',
+    region_info: '工业区',
+    require_region(category) {
+      return category.industry;
+    },
+    require_tech(tech) {
+      return tech.steel_1;
+    },
+    cost: {
+      mine: 12,
+      wealth: 1,
+    },
+    effect: {
+      turn: {
+        mine: 4,
+      },
+    },
+    round: 4,
   },
 }

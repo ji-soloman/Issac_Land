@@ -2,13 +2,14 @@ import * as Phaser from 'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.
 import { WONDER } from '../data/wonder.js';
 import { REGION } from '../data/region.js';
 import { getBarbarianAt, isCityFallen } from '../system/barbarian.js';
+import { MILITARY_UNIT } from '../data/military_unit.js';
 
 // 区域颜色映射（与 GridPanel / CreateRegion 保持一致）
 // key 对应 REGION[x].color，value 为 Phaser 十六进制颜色
 const REGION_COLOR_MAP = {
   living: 0xF2D8A7,
   farm: 0x6DBE45,
-  mine: 0x7A7A7A,
+  mine: 0x2A9D8F, // 矿区：青绿色，和没建区域的灰色格子区分开
   harbor: 0x2E86C1,
   pasture: 0xA3B83A,
   military: 0xB03A2E,
@@ -736,11 +737,25 @@ export class MapView {
 
     drawBase(false);
 
+    // 移民星舟标记：格子上停着（没阵亡的）移民星舟时，放一个蓝色的"舟"字标（不可交互，不挡点击）；
+    // 和野蛮人在同一格时两个标左右错开
+    const shipSoldier = gridData?.soldier ? fullSave?.military?.[gridData.soldier] : null;
+    const shipHere = !!shipSoldier && !shipSoldier.dead
+      && !!MILITARY_UNIT[shipSoldier.name]?.special_ability?.migration;
+    if (shipHere) {
+      const ship = this.scene.add.container(barbarianHere ? 16 : 0, 0);
+      ship.add(this.scene.add.circle(0, 0, 15, 0x1565c0, 0.95).setStrokeStyle(2, 0xbbdefb, 1));
+      ship.add(this.scene.add.text(0, 0, '舟', {
+        fontSize: '16px', color: '#e3f2fd', fontStyle: 'bold', padding: { top: 2 },
+      }).setOrigin(0.5));
+      cellContainer.add(ship);
+    }
+
     // 野蛮人标记：立绘染成棕色，格子中间放一个"蛮"字（不可交互，不挡点击）
     if (barbarianHere) {
       regionImage?.setTint(0xb07040);
       wonderImage?.setTint(0xb07040);
-      const mark = this.scene.add.container(0, 0);
+      const mark = this.scene.add.container(shipHere ? -16 : 0, 0);
       mark.add(this.scene.add.circle(0, 0, 15, 0x4a2a10, 0.95).setStrokeStyle(2, 0xffd08a, 1));
       mark.add(this.scene.add.text(0, 0, '蛮', {
         fontSize: '16px', color: '#ffd08a', fontStyle: 'bold', padding: { top: 2 },

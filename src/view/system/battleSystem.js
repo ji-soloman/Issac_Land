@@ -6,6 +6,7 @@ import { ITEM, ITEM_ORDER } from '../../data/item.js';
 import { ERA } from '../../data/era.js';
 import { game } from '../../system/function.js';
 import { saveSystem } from '../../system/saveSystem.js';
+import { TroopTooltip } from './dungeonSelector.js';
 
 const DEPTH        = 1600;
 const BG_COLOR     = 0x0d0d1a;
@@ -1107,7 +1108,25 @@ export class BattleSystem {
     if (person.isPlayer && !this._battleStarted) {
       this.scene.input.setDraggable(frame);
 
+      // 备战阶段：鼠标放在己方兵组上显示兵组详情（属性 + 技能，和选兵界面同一个浮窗 TroopTooltip）；
+      // 拖动时收起。开始战斗后不再显示（_onStartBattle 里也会收起）
+      this._prepTip ??= new TroopTooltip(this.scene, DEPTH + 500);
+      const tipData = {
+        name: troop.unitKey, level: troop.level, type: troop.type, quality: troop.quality,
+        stats: troop.stats, ability: troop.ability,
+      };
+      frame.on('pointerover', (pointer) => {
+        if (this._battleStarted || this._dragState) return;
+        this._prepTip.show(tipData, pointer);
+      });
+      frame.on('pointermove', (pointer) => {
+        if (this._battleStarted || this._dragState) return;
+        this._prepTip.move(pointer);
+      });
+      frame.on('pointerout', () => this._prepTip?.hide());
+
       frame.on('dragstart', (pointer) => {
+        this._prepTip?.hide();
         // 记录拖拽起始时的指针世界坐标和 container 的初始坐标，
         // 后续用位移增量而不是 Phaser 提供的子对象局部 dragX（避免父子坐标系不一致导致跳飞）
         this._dragState = {
@@ -1982,6 +2001,7 @@ export class BattleSystem {
   }
 
   _onStartBattle() {
+    this._prepTip?.hide(); // 备战阶段的兵组详情浮窗
     // 备战阶段底部三栏（战斗记录/行动/功能）都不显示边框，点击开始战斗后一起出现
     this._logPanel?.setVisible(true);
     this._actionBackdrop?.setVisible(true);
@@ -3588,6 +3608,7 @@ export class BattleSystem {
   // 销毁
   // ─────────────────────────────────────────────
   destroy() {
+    this._prepTip?.hide();
     if (this._destroyed) return; // 幂等：结算面板关闭/✕退出等多条路径都会走到这里，只销毁并回调一次
     this._destroyed = true;
     this._hideActionMenu();
@@ -3856,9 +3877,10 @@ class Player {
     for (const key of Object.keys(components ?? {})) {
       roundedComponents[key] = Math.max(0, Math.round(components[key] ?? 0));
     }
-    // 触发了的伤害类型最低 1 点（防御 / 减伤把它压到 0 也一样）
+    // 触发了的伤害类型最低 1 点（防御已经在前面保底 1 点；减伤把它压到 0.x 也按 1 点）。
+    // 被 buff 直接改成 0 的（免疫这种伤害）不保底，仍然是 0
     for (const key of minOneKeys) {
-      roundedComponents[key] = Math.max(1, roundedComponents[key] ?? 0);
+      if ((components?.[key] ?? 0) > 0) roundedComponents[key] = Math.max(1, roundedComponents[key] ?? 0);
     }
     components = roundedComponents;
 
@@ -4197,6 +4219,18 @@ class Player {
       element:  v('element_attack'),
       acid:     v('acid_attack'),
     };
+  }
+
+  /**
+   * 预估一次攻击对 target 的伤害量（不真正结算）：减去目标的防御 / 抗性（含三元 / 元素的减半规则），
+   * 触发了的伤害类型最低 1 点，返回各类型合计。不算护甲（护甲扣的是血量，不影响伤害量）和增减伤 buff。
+   * 用于"先算出每个目标的攻击伤害、再重新分配"的技能（例如遮天蔽日）。
+   */
+  calcAttackDamage(target, components = this.attackComponents()) {
+    const triggered = Object.keys(components ?? {}).filter(k => (Number(components[k]) || 0) > 0);
+    const r = applyDefense(components, target, true);
+    for (const k of triggered) r[k] = Math.max(1, Math.round(r[k] ?? 0));
+    return sumDamageComponents(r);
   }
 
   /** 普通攻击：一次攻击（见 attackComponents），内部直接调用 dealDamage 完成结算。 */

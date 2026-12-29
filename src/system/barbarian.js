@@ -28,6 +28,7 @@
 
 import { MAPS } from '../data/map/EWland/map.js';
 import { MILITARY_UNIT } from '../data/military_unit.js';
+import { ITEM } from '../data/item.js';
 
 export const BARBARIAN_CONFIG = {
   spawnTurn: 20,     // 第几回合自动触发（data/event.js 的 trigger 用）
@@ -58,7 +59,32 @@ export const BARBARIAN_CONFIG = {
     },
     team: ['1', '1', '1'], // 三个野蛮人
   },
+  // 击退（打赢）一组野蛮人的奖励：{ [物品编号]: 数量 }，物品编号对应 data/item.js 的 ITEM
+  reward: {
+    23: 1,   // 普通文化符文
+    24: 1,   // 普通食物符文
+    25: 1,   // 普通矿物符文
+    21: 2,   // 黄金祭币
+    22: 2,   // 魔石结晶
+    7002: 1, // 金锭
+    7007: 1, // 玉珠
+  },
 };
+
+/**
+ * 发放击退野蛮人的奖励（BARBARIAN_CONFIG.reward）进仓库。
+ * @returns {string} 展示用的奖励文字，如"获得奖励：普通文化符文×1、…"（没有奖励返回空字符串）
+ */
+export function grantBarbarianReward(saveData) {
+  const parts = [];
+  for (const [itemId, count] of Object.entries(BARBARIAN_CONFIG.reward ?? {})) {
+    if (!(count > 0)) continue;
+    saveData.item ??= {};
+    saveData.item[itemId] = (Number(saveData.item[itemId]) || 0) + count;
+    parts.push(`${ITEM[itemId]?.name ?? `物品${itemId}`}×${count}`);
+  }
+  return parts.length ? `获得奖励：${parts.join('、')}` : '';
+}
 
 // ── 状态读取 ─────────────────────────────────
 

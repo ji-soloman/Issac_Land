@@ -720,23 +720,114 @@ export const MILITARY_SKILL = {
       return dmg;
     },
   },
-  // 长枪之魂 4、5 级（效果待定）
+  // 长枪之魂 4、5 级
   nomad_fight_lv4_1: {
     name: '旋风斩',
     type: 'initiative',
     level: 4,
-    des: '',
+    des: '攻击对方站位等同于自身等级一半的目标（若不存在则改为对方站位最靠后的目标）；对路径上所有经过的目标造成此次总伤害1/4的物理伤害；以此法受到物理伤害的角色额外受到3点无视护甲的魔法伤害。',
+    cost: { mana: 4 }, // 描述未写消耗，按4级技能暂定
+    // 路径上能穿过的目标越多越划算
+    effect: (player) => {
+      const alive = (player.getFrontmostEnemies()[0]?.owner?.troops ?? []).filter(t => t.isAlive?.());
+      const station = Math.max(1, Math.floor((player.level ?? 1) / 2));
+      const idx = Math.min(station, alive.length) - 1;
+      return 5 + Math.max(0, idx) * 2;
+    },
+    // 目标由站位决定，自动执行，不需要选择
+    targeting: {
+      auto: true,
+    },
+    /**
+     * 目标：敌方最前面一路的站位队列（只数存活的）里第 ⌊自身等级/2⌋ 个（至少第 1 个）；不够这么多人就打最后一个。
+     * 先对目标进行一次攻击（算防御），这次实际造成的总伤害的 1/4 作为物理伤害，打给路径上（目标前面）的每个目标（直接伤害），
+     * 被这份物理伤害打到的目标再额外受到 3 点无视护甲的魔法伤害（免疫物理伤害、这份物理伤害为 0 的不追加）。
+     */
+    skill(player) {
+      const front = player.getFrontmostEnemies()[0];
+      const alive = (front?.owner?.troops ?? []).filter(t => t.isAlive?.());
+      if (alive.length === 0) return { physical: 0, magic: 0 };
+      const station = Math.max(1, Math.floor((player.level ?? 1) / 2));
+      const target = alive[Math.min(station, alive.length) - 1];
+      const path = alive.slice(0, alive.indexOf(target)); // 路径上经过的目标（目标前面的）
+
+      const dmg = attackDmg(player);
+      const result = player.dealDamage(target, dmg, { attack: true });
+      if (result.hit && path.length > 0) {
+        const pierce = Math.round((result.total ?? 0) / 4);
+        if (pierce > 0) {
+          path.forEach(t => {
+            const r = player.dealDamage(t, { physical: pierce });
+            // 只有真的受到了物理伤害才追加魔法伤害：被免疫 / 攻击被取消的不追加
+            if (r?.hit && (r.components?.physical ?? 0) > 0 && t.isAlive?.()) {
+              player.dealDamage(t, { magic: 3 }, { ignoreArmor: true });
+            }
+          });
+        }
+      }
+      return dmg;
+    },
   },
   nomad_fight_lv5_1: {
     name: '秋沙雨',
     type: 'initiative',
     level: 5,
-    des: '',
+    des: '令自身进入1轮【皇威】状态；攻击对方站位最靠前的目标；清除目标的【嘲讽】状态，清除成功则增加3点护甲；若此次伤害造成的伤害大于自身的物理攻击，额外对目标身后的1名目标造成此次伤害的15%的真实伤害。',
+    cost: { mana: 5 }, // 描述未写消耗，按5级技能暂定
+    term: {
+      buff: [13, 20],
+    },
+    // 对面最前排有嘲讽时更划算（能清除并加护甲）
+    effect: (player) => {
+      const target = enemiesByStation(player)[0];
+      return 8 + (target?.buffs?.[20] != null ? 3 : 0);
+    },
+    targeting: {
+      auto: true,
+    },
+    /**
+     * 先令自身进入 1 轮【皇威】（buff 13）；攻击敌方站位最靠前的目标（算防御）；
+     * 目标身上有【嘲讽】（buff 20）就清除，清除成功自身 +3 护甲；
+     * 这次实际造成的总伤害 > 自身物理攻击时，目标身后 1 名目标额外受到这次伤害 15% 的真实伤害。
+     */
+    skill(player) {
+      player.applyBuff(player, 13, 1);
+      const target = enemiesByStation(player)[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      const result = player.dealDamage(target, dmg, { attack: true });
+      if (!result.hit) return dmg;
+
+      if (target.buffs?.[20] != null) {
+        player.removeBuff(target, 20);
+        player.grantArmor(player, 3);
+        player.log(`${player.displayName}清除了${target.displayName}的【嘲讽】，增加了3点护甲`);
+      }
+
+      const physAtk = player.getStat?.('physical_attack') ?? (player.stats?.physical_attack ?? 0);
+      if ((result.total ?? 0) > physAtk) {
+        const behind = behindOf(target);
+        const pure = Math.round((result.total ?? 0) * 0.15);
+        if (behind && pure > 0) player.dealDamage(behind, { pure });
+      }
+      return dmg;
+    },
   },
   mutation_devil_lv1_1: {
     name: '暗影箭',
-    des: '',
+    type: 'initiative',
+    des: '攻击目标并额外造成2点魔法伤害。',
     level: 1,
+    cost: { mana: 1 }, // 描述未写消耗，按1级技能暂定
+    effect: 3,
+    skill(player, targets) {
+      const target = targets[0];
+      if (!target) return { physical: 0, magic: 0 };
+      const dmg = attackDmg(player);
+      dmg.magic = (dmg.magic ?? 0) + 2;
+      player.dealDamage(target, dmg, { attack: true });
+      return dmg;
+    },
   },
   mutation_devil_lv2_1: {
     name: '骸骨护盾',
@@ -1208,13 +1299,16 @@ export const MILITARY_SKILL = {
   },
   mutation_nether_lv3_1: {
     name: '遮天蔽日',
-    des: '依次攻击敌方所有存活目标，并在伤害结算时改为令敌方所有被攻击目标均摊此次伤害；每以此法击杀1名目标，回复1点魔力（至多回复2点）。',
+    des: '依次攻击敌方所有存活目标，伤害结算时改为令敌方所有被攻击目标均摊此次总伤害的一半并转换为魔法伤害；每以此法击杀1名目标，回复1点魔力（至多回复2点）。',
     level: 3,
     type: 'initiative',
     cost: { mana: 4 },
     // 敌人越多越高；估计能打死的目标（最多 2 个，每个回 1 点魔力）每个再加 2
     effect(player, { enemies }) {
-      const share = attackTotal(player);
+      // 估算每个目标分到的伤害：对每个目标的攻击伤害（减防御）加起来均摊再除以 2
+      const n = Math.max(1, enemies.length);
+      const sum = enemies.reduce((s, t) => s + (player.calcAttackDamage?.(t) ?? attackTotal(player)), 0);
+      const share = sum / n / 2;
       const kills = Math.min(2, enemies.filter(t => canKill(t, share)).length);
       return 3 + enemies.length * 2 + kills * 2;
     },
@@ -1222,19 +1316,21 @@ export const MILITARY_SKILL = {
       auto: true,
     },
     /**
-     * N 个敌方存活目标各被攻击一次，这 N 次伤害合在一起再平均分给这 N 个目标：
-     * 每个目标承受 (N × 一次攻击) / N = 一次攻击，按一次 dealDamage 结算（各类型四舍五入）。
+     * 依次攻击敌方 N 个存活目标：先按每个目标各自的防御面板算出这次攻击对它的伤害量
+     * （player.calcAttackDamage：减防御 / 抗性、最低 1 点，不算护甲——护甲扣的是血量，不是伤害量），
+     * N 个伤害量加起来均摊给 N 个目标，再除以 2 并转换成魔法伤害，就是每个目标最终受到的伤害；
+     * 这份伤害已经算过防御，结算时不再减防御（直接伤害），但照常先扣护甲、受增减伤 buff 影响。
      * 打死几个回复几点魔力，最多 2 点。
      */
     skill(player) {
       const enemies = enemiesByStation(player);
       if (enemies.length === 0) return { physical: 0, magic: 0 };
       const n = enemies.length;
-      const pool = scaleDmg(attackDmg(player), n);         // N 次攻击合在一起
-      const share = scaleDmg(pool, 1 / n);                  // 均摊到每个目标
+      const total = enemies.reduce((s, t) => s + player.calcAttackDamage(t), 0); // 对每个目标的攻击伤害之和
+      const share = { magic: Math.round(total / n / 2) };   // 均摊后除以 2，转换成魔法伤害
       let kills = 0;
       enemies.forEach(t => {
-        player.dealDamage(t, share, { attack: true });
+        player.dealDamage(t, share);
         if (!t.isAlive?.()) kills++;
       });
       const mana = Math.min(2, kills);

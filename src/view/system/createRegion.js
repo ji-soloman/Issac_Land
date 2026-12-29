@@ -25,7 +25,7 @@ export class CreateRegion {
     this.colorMap = {
       living: 0xF2D8A7,
       farm: 0x6DBE45,
-      mine: 0x7A7A7A,
+      mine: 0x2A9D8F, // 矿区：青绿色，和没建区域的灰色格子区分开
       harbor: 0x2E86C1,
       pasture: 0xA3B83A,
       military: 0xB03A2E,

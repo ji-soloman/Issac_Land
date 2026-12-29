@@ -6,7 +6,7 @@ import { TopInfoBar } from '../scene/topInfoBar.js';
 
 import { saveSystem } from '../system/saveSystem.js';
 import { TurnSystem } from '../system/turnSystem.js';
-import { game } from '../system/function.js';
+import { game, TOP_BAR_H } from '../system/function.js';
 import { get } from '../system/i18n.js';
 
 import { MAPS } from '../data/map/EWland/map.js';
@@ -200,6 +200,14 @@ export class GameScene extends Phaser.Scene {
     this.events.on('TURN_FINALISED', (result) => {
       console.log('开始回合结算：', result);
       var data = this.saveData;
+
+      // GM【进入下个回合（不计入回合）】：回合数不 +1，并且不结算资源增减——
+      // 其它结算（行动、倒计时、科技、野蛮人等）照常进行，但五种资源在结算结束时还原成结算前的数值
+      const gmNoResource = this._gmSkipTurnIncrement === true;
+      const RES_KEYS = ['culture', 'food', 'magic', 'mine', 'wealth'];
+      const resSnapshot = gmNoResource
+        ? Object.fromEntries(RES_KEYS.map(k => [k, data.resource?.[k] ?? 0]))
+        : null;
 
       // ToDo:
       // 1.先结算上回合的资源收益
@@ -576,6 +584,11 @@ export class GameScene extends Phaser.Scene {
         this.topInfoBar?.refreshMissionPanel();
       }
 
+      // 10.8【GM 不计入回合】资源还原成结算前的数值（下回合收入照常重新计算，只是这次不入账）
+      if (resSnapshot) {
+        for (const k of RES_KEYS) data.resource[k] = resSnapshot[k];
+      }
+
       // 11.保存数据
       saveSystem.save();
       // 12.刷新地图
@@ -705,9 +718,9 @@ export class GameScene extends Phaser.Scene {
     // 存档里没有 gm 这一项：普通玩家，不显示 GM 面板
     if (!this.saveData || !Object.prototype.hasOwnProperty.call(this.saveData, 'gm')) return;
     const W = 220, BTN_H = 30, GAP = 8, PAD = 10, TITLE_H = 22, GM_PANEL_MARGIN = 12;
-    // 面板高度随按钮数变化：普通 5 个，GM 模式下多【发放道具】【读取玩家存档】两个
+    // 面板高度随按钮数变化：没开 GM 时只有【成为GM】一个按钮，开了 GM 才显示全部功能
     const calcH = (n) => PAD + TITLE_H + n * BTN_H + (n - 1) * GAP + PAD;
-    let H = calcH(this.saveData.gm === true ? 7 : 5);
+    let H = calcH(1);
 
     const panel = this.add.container(0, 0).setDepth(900).setScrollFactor(0);
     const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.6)
@@ -725,11 +738,11 @@ export class GameScene extends Phaser.Scene {
       fontSize: '14px', color: '#ffcc00', fontStyle: 'bold', padding: { top: 3 },
     }).setOrigin(0.5));
 
-    const addBtn = (idx, label, color, onClick) => {
-      const y = PAD + TITLE_H + idx * (BTN_H + GAP);
-      const btn = this.add.rectangle(PAD, y, W - PAD * 2, BTN_H, color, 1)
+    // 按钮的位置由 layout() 按当前显示的按钮依次排列
+    const addBtn = (label, color, onClick) => {
+      const btn = this.add.rectangle(PAD, 0, W - PAD * 2, BTN_H, color, 1)
         .setOrigin(0, 0).setStrokeStyle(1, 0xffffff, 0.5).setInteractive({ useHandCursor: true });
-      const txt = this.add.text(W / 2, y + BTN_H / 2, label, {
+      const txt = this.add.text(W / 2, BTN_H / 2, label, {
         fontSize: '13px', color: '#ffffff', fontStyle: 'bold', padding: { top: 3 },
       }).setOrigin(0.5);
       btn.on('pointerover', () => btn.setAlpha(0.8));
@@ -739,41 +752,53 @@ export class GameScene extends Phaser.Scene {
       panel.add([btn, txt]);
       return { btn, txt };
     };
-    addBtn(0, '进入下个回合（计入回合）', 0x27ae60, () => this.gmNextTurn(true));
-    addBtn(1, '进入下个回合（不计入回合）', 0x2980b9, () => this.gmNextTurn(false));
-    addBtn(2, '调整特区图片（大小 / 偏移）', 0xd35400, () => this.toggleRegionImageAdjust());
-
-    // 成为GM / 移除GM：切换 saveData.gm。GM 模式下仓库会显示全部物品（未拥有的数量为0）。
-    // 按钮文字和颜色随当前 saveData.gm 状态切换。
+    // 成为GM / 移除GM：切换 saveData.gm，始终显示在第一个。GM 模式下仓库会显示全部物品（未拥有的数量为0）。
+    // 按钮文字和颜色随当前 saveData.gm 状态切换；下面的其它功能只有开了 GM 才显示。
     const GM_ON_COLOR = 0x8e44ad, GM_OFF_COLOR = 0x7f8c8d;
-    const gmBtn = addBtn(3, this.saveData.gm === true ? '移除GM' : '成为GM',
+    const gmBtn = addBtn(this.saveData.gm === true ? '移除GM' : '成为GM',
       this.saveData.gm === true ? GM_OFF_COLOR : GM_ON_COLOR, () => {
         this.saveData.gm = !(this.saveData.gm === true); // 只在 true / false 之间切换，不删除这一项
         const isGm = this.saveData.gm === true;
         gmBtn.txt.setText(isGm ? '移除GM' : '成为GM');
         gmBtn.btn.setFillStyle(isGm ? GM_OFF_COLOR : GM_ON_COLOR, 1);
-        if (!isGm) { this._closeGmItemPanel(); this._closeSnapshotViewer(); }
+        if (!isGm) { this._closeGmItemPanel(); this._closeSnapshotViewer(); this._closeRegionImageAdjust?.(); }
         this._closeGmEventPanel();
+        this._closeGmMissionPanel();
         layout();
         saveSystem.save();
         game.showTips(this, isGm ? '已成为GM' : '已移除GM');
       });
 
-    // 事件：点击后在 GM 面板右边列出可以手动触发的事件（见 toggleGmEventPanel）
-    addBtn(4, '事件', 0xa0522d, () => this.toggleGmEventPanel());
-
-    // GM 模式专属：发放道具（打开道具选择面板，见 toggleGmItemPanel）
-    const itemBtn = addBtn(5, '发放道具到仓库', 0xb7950b, () => this.toggleGmItemPanel());
-    // GM 模式专属：上传玩家进入新时代时自动下载的加密 txt，查看对方当时的存档状态
-    const readBtn = addBtn(6, '读取玩家存档', 0x16a085, () => this.gmReadSnapshot());
+    // ── 以下全部是 GM 模式专属（saveData.gm === true 才显示）──
+    const gmOnlyBtns = [
+      addBtn('进入下个回合（计入回合）', 0x27ae60, () => this.gmNextTurn(true)),
+      // 不计入回合：回合数不 +1，并且不结算资源增减（见 TURN_FINALISED 里的 gmNoResource）
+      addBtn('进入下个回合（不计入回合）', 0x2980b9, () => this.gmNextTurn(false)),
+      addBtn('调整特区图片（大小 / 偏移）', 0xd35400, () => this.toggleRegionImageAdjust()),
+      // 事件：点击后在 GM 面板右边列出可以手动触发的事件（见 toggleGmEventPanel）
+      addBtn('事件', 0xa0522d, () => this.toggleGmEventPanel()),
+      // 通过时代任务：GM 面板右边列出进入下个时代的任务，点一条就标记为通过（见 toggleGmMissionPanel）
+      addBtn('通过时代任务', 0x6a1b9a, () => this.toggleGmMissionPanel()),
+      // 发放道具（打开道具选择面板，见 toggleGmItemPanel）
+      addBtn('发放道具到仓库', 0xb7950b, () => this.toggleGmItemPanel()),
+      // 上传玩家进入新时代时自动下载的加密 txt，查看对方当时的存档状态
+      addBtn('读取玩家存档', 0x16a085, () => this.gmReadSnapshot()),
+    ];
 
     const place = (w, h) => panel.setPosition(GM_PANEL_MARGIN, h - H - GM_PANEL_MARGIN);
-    // 按当前是否 GM 显示 / 隐藏【发放道具】，并调整面板高度（底边贴住屏幕下沿不变）
+    // 按当前是否 GM 显示 / 隐藏 GM 专属按钮，依次排好位置，并调整面板高度（底边贴住屏幕下沿不变）
     const layout = () => {
       const isGm = this.saveData.gm === true;
-      for (const b of [itemBtn, readBtn]) { b.btn.setVisible(isGm); b.txt.setVisible(isGm); }
-      H = calcH(isGm ? 7 : 5);
+      const shown = [gmBtn, ...(isGm ? gmOnlyBtns : [])];
+      for (const b of gmOnlyBtns) { b.btn.setVisible(isGm); b.txt.setVisible(isGm); }
+      shown.forEach((b, i) => {
+        const y = PAD + TITLE_H + i * (BTN_H + GAP);
+        b.btn.setY(y);
+        b.txt.setY(y + BTN_H / 2);
+      });
+      H = calcH(shown.length);
       this._closeGmEventPanel(); // 面板高度变了，事件选项的位置跟着变，直接收起
+      this._closeGmMissionPanel();
       bg.setSize(W, H);
       bg.input?.hitArea?.setSize(W, H);
       place(this.scale.width, this.scale.height);
@@ -789,6 +814,7 @@ export class GameScene extends Phaser.Scene {
    */
   toggleGmEventPanel() {
     if (this._gmEventPanel) { this._closeGmEventPanel(); return; }
+    this._closeGmMissionPanel(); // 两个面板在同一个位置，只开一个
     const events = Object.entries(EVENT).map(([key, ev]) => ({ label: ev.name, run: () => this._gmFireEvent(key) }));
     const W = 160, BTN_H = 30, GAP = 8, PAD = 10, TITLE_H = 22;
     const H = PAD + TITLE_H + events.length * BTN_H + (events.length - 1) * GAP + PAD;
@@ -823,6 +849,90 @@ export class GameScene extends Phaser.Scene {
     this._gmEventPanel = null;
   }
 
+  /**
+   * GM【通过时代任务】：GM 面板右边列出"进入下个时代"的全部任务（和右上角任务面板同一份 getNextEraMissions），
+   * 点一条未完成的任务就标记为通过，再点一次取消（只能取消 GM 标记的，本来就完成的不受影响）。
+   * 标记存在 saveData.storage.era_mission_pass[时代key][任务编号]；任务全部完成后照常在回合结算时晋升时代。
+   */
+  toggleGmMissionPanel() {
+    if (this._gmMissionPanel) { this._closeGmMissionPanel(); return; }
+    this._closeGmEventPanel(); // 两个面板在同一个位置，只开一个
+    this._openGmMissionPanel();
+  }
+
+  _openGmMissionPanel() {
+    const data = this.saveData;
+    const info = getNextEraMissions(data, this);
+    const W = 300, PAD = 10, TITLE_H = 24, GAP = 6;
+    const panel = this.add.container(0, 0).setDepth(901).setScrollFactor(0);
+    const bg = this.add.rectangle(0, 0, W, 10, 0x000000, 0.8).setOrigin(0, 0)
+      .setStrokeStyle(1, 0x888888, 0.8).setInteractive();
+    panel.add(bg);
+    const title = !info ? '已是最后一个时代' : `进入【${info.nextEra.name}】的任务`;
+    panel.add(this.add.text(W / 2, PAD + TITLE_H / 2, title, {
+      fontSize: '14px', color: '#ffcc00', fontStyle: 'bold', padding: { top: 3 },
+    }).setOrigin(0.5));
+
+    let y = PAD + TITLE_H + 4;
+    const missions = info?.missions ?? [];
+    if (info && missions.length === 0) {
+      panel.add(this.add.text(PAD, y, '这个时代没有任务', { fontSize: '13px', color: '#aaaaaa', padding: { top: 3 } }));
+      y += 24;
+    }
+    missions.forEach((m, i) => {
+      const label = `${i + 1}. ${m.info}（${m.current}/${m.target}）${m.gmPassed ? ' [GM通过]' : ''}`;
+      const t = this.add.text(PAD + 8, y + 6, label, {
+        fontSize: '13px', color: m.done ? '#4cd964' : '#dddddd', padding: { top: 3 },
+        wordWrap: { width: W - PAD * 2 - 16, useAdvancedWrap: true },
+      });
+      const h = t.height + 12;
+      // 本来就完成的（不是 GM 标记的）不能点
+      const clickable = !m.done || m.gmPassed;
+      const row = this.add.rectangle(PAD, y, W - PAD * 2, h, m.done ? 0x1e3d1e : 0x333333, 1).setOrigin(0, 0)
+        .setStrokeStyle(1, 0x777777, 0.8);
+      if (clickable) {
+        row.setInteractive({ useHandCursor: true });
+        row.on('pointerover', () => row.setAlpha(0.8));
+        row.on('pointerout', () => row.setAlpha(1));
+        row.on('pointerup', () => {
+          data.storage ??= {};
+          data.storage.era_mission_pass ??= {};
+          const pass = (data.storage.era_mission_pass[info.nextKey] ??= {});
+          if (pass[m.id]) delete pass[m.id];
+          else pass[m.id] = true;
+          saveSystem.save();
+          this.topInfoBar?.refreshMissionPanel();
+          game.showTips(this, pass[m.id] ? `已通过任务：${m.info}` : `已取消通过：${m.info}`);
+          // 重新打开一次，刷新状态
+          this._closeGmMissionPanel();
+          this._openGmMissionPanel();
+        });
+      }
+      panel.add([row, t]);
+      y += h + GAP;
+    });
+    if (missions.length) {
+      panel.add(this.add.text(PAD, y, '点击未完成的任务标记为通过，再点一次取消；\n全部完成后，回合结算时晋升时代', {
+        fontSize: '12px', color: '#999999', padding: { top: 3 },
+      }));
+      y += 36;
+    }
+    const H = y + PAD;
+    bg.setSize(W, H);
+    bg.input?.hitArea?.setSize(W, H);
+
+    const gpBounds = this.gmPanel?.getBounds();
+    const x = (gpBounds ? gpBounds.right : 232) + 8;
+    const py = Math.max(TOP_BAR_H + 8, (gpBounds ? gpBounds.bottom : this.scale.height - 12) - H);
+    panel.setPosition(x, py);
+    this._gmMissionPanel = panel;
+  }
+
+  _closeGmMissionPanel() {
+    this._gmMissionPanel?.destroy(true);
+    this._gmMissionPanel = null;
+  }
+
   /** GM：立即触发一次事件 */
   _gmFireEvent(key) {
     const data = this.saveData;
@@ -853,7 +963,13 @@ export class GameScene extends Phaser.Scene {
     const rows = Math.ceil(ids.length / COLS);
     const gridTop = PAD + 26;
     const gridH = rows * CELL_H + (rows - 1) * CELL_GAP;
-    const H = gridTop + gridH + 14 + 22 + 10 + 30 + 12 + 30 + PAD;
+    // 道具格子区域：放不下就限制高度、可以滚动（鼠标滚轮 / 拖右侧滑块），整个面板不超出屏幕（顶部让出资源条）
+    const FIXED_H = gridTop + 14 + 22 + 10 + 30 + 12 + 30 + PAD; // 除道具格子以外的高度
+    const maxViewH = Math.max(CELL_H * 3, this.scale.height - TOP_BAR_H - MARGIN * 2 - FIXED_H);
+    const viewH = Math.min(gridH, maxViewH);
+    const maxScroll = Math.max(0, gridH - viewH);
+    let scrollY = 0;
+    const H = FIXED_H + viewH;
 
     const panel = this.add.container(0, 0).setDepth(901).setScrollFactor(0);
     const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.75)
@@ -888,7 +1004,14 @@ export class GameScene extends Phaser.Scene {
     const st = { id: null, qty: 1, typing: false, buf: '' };
     const MAX_QTY = 9999;
 
-    // ── 道具格子 ──
+    // ── 道具格子（放在可滚动的 gridLayer 里，用遮罩只显示 viewH 高的一段）──
+    const gridLayer = this.add.container(0, 0);
+    panel.add(gridLayer);
+    const maskG = this.make.graphics({ x: 0, y: 0, add: false }).setScrollFactor(0);
+    gridLayer.setMask(maskG.createGeometryMask());
+    // 指针是否在格子的可视区域里（遮罩外面看不见的格子不响应点击 / 悬浮）
+    const inView = (p) => p.x >= panel.x + PAD && p.x <= panel.x + W - PAD
+      && p.y >= panel.y + gridTop && p.y <= panel.y + gridTop + viewH;
     const cells = {};
     ids.forEach((id, i) => {
       const x = PAD + (i % COLS) * (CELL_W + CELL_GAP);
@@ -900,14 +1023,39 @@ export class GameScene extends Phaser.Scene {
       }).setOrigin(0.5);
       // 名字太长就缩小到放得下
       if (t.width > CELL_W - 6) t.setScale((CELL_W - 6) / t.width);
-      cell.on('pointerover', () => { if (st.id !== id) cell.setFillStyle(0x4a4a4a, 1); });
+      cell.on('pointerover', (p) => { if (st.id !== id && inView(p)) cell.setFillStyle(0x4a4a4a, 1); });
       cell.on('pointerout', () => { if (st.id !== id) cell.setFillStyle(0x333333, 1); });
-      cell.on('pointerup', () => select(id));
-      panel.add([cell, t]);
+      cell.on('pointerup', (p) => { if (inView(p)) select(id); });
+      gridLayer.add([cell, t]);
       cells[id] = { cell, t };
     });
 
-    let y = gridTop + gridH + 14;
+    // 滚动条（内容放得下时不显示）：在右侧边距里
+    const trackX = W - PAD / 2;
+    const track = this.add.rectangle(trackX, gridTop, 4, viewH, 0xffffff, 0.15).setOrigin(0.5, 0);
+    const thumbH = maxScroll > 0 ? Math.max(20, viewH * viewH / gridH) : viewH;
+    const thumb = this.add.rectangle(trackX, gridTop, 6, thumbH, 0xffffff, 0.6).setOrigin(0.5, 0)
+      .setInteractive({ useHandCursor: true, draggable: true });
+    track.setVisible(maxScroll > 0);
+    thumb.setVisible(maxScroll > 0);
+    panel.add([track, thumb]);
+    const setScroll = (v) => {
+      scrollY = Phaser.Math.Clamp(v, 0, maxScroll);
+      gridLayer.y = -scrollY;
+      thumb.y = gridTop + (maxScroll > 0 ? (viewH - thumbH) * scrollY / maxScroll : 0);
+    };
+    this.input.setDraggable(thumb);
+    thumb.on('drag', (p, dragX, dragY) => {
+      const ratio = (viewH - thumbH) > 0 ? (dragY - gridTop) / (viewH - thumbH) : 0;
+      setScroll(ratio * maxScroll);
+    });
+    this._gmItemWheel = (p, objs, dx, dy) => {
+      if (maxScroll <= 0 || !inView(p)) return;
+      setScroll(scrollY + (dy > 0 ? 1 : -1) * (CELL_H + CELL_GAP) * 2);
+    };
+    this.input.on('wheel', this._gmItemWheel);
+
+    let y = gridTop + viewH + 14;
     const infoLine = text(PAD, y, '', { fontSize: '13px', color: '#aaddff' });
     y += 22 + 10;
 
@@ -972,8 +1120,15 @@ export class GameScene extends Phaser.Scene {
 
     refresh();
 
-    const place = (w, h) => panel.setPosition(MARGIN + 220 + MARGIN, h - H - MARGIN);
+    const place = (w, h) => {
+      panel.setPosition(MARGIN + 220 + MARGIN, Math.max(TOP_BAR_H + MARGIN, h - H - MARGIN));
+      // 遮罩跟着面板走（遮罩用的是屏幕坐标）
+      maskG.clear();
+      maskG.fillStyle(0xffffff, 1);
+      maskG.fillRect(panel.x, panel.y + gridTop, W, viewH);
+    };
     place(this.scale.width, this.scale.height);
+    this._gmItemMaskG = maskG;
     this._gmItemResize = (size) => place(size.width, size.height);
     this.scale.on('resize', this._gmItemResize);
     this._gmItemPanel = panel;
@@ -984,7 +1139,10 @@ export class GameScene extends Phaser.Scene {
     if (this._gmItemMapLocked) { this._gmItemMapLocked = false; this.mapView?.enableInteraction(); }
     if (this._gmItemResize) { this.scale.off('resize', this._gmItemResize); this._gmItemResize = null; }
     if (this._gmItemKeyHandler) { this.input.keyboard?.off('keydown', this._gmItemKeyHandler); this._gmItemKeyHandler = null; }
+    if (this._gmItemWheel) { this.input.off('wheel', this._gmItemWheel); this._gmItemWheel = null; }
     this._gmItemPanel.destroy(true);
+    this._gmItemMaskG?.destroy();
+    this._gmItemMaskG = null;
     this._gmItemPanel = null;
   }
 

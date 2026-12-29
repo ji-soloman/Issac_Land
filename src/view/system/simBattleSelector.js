@@ -69,7 +69,8 @@ export class SimBattleSelector {
 
   _buildTroopGrid(width, height) {
     const military = this.saveData.military ?? {};
-    const entries   = Object.entries(military);
+    // 阵亡的兵组：只有 GM 能看到（显示为"阵亡"、不可选），普通玩家直接隐藏
+    const entries   = Object.entries(military).filter(([, s]) => this.saveData.gm === true || !s?.dead);
 
     const cardW = 130, cardH = 150, gap = 16;
     const cols  = Math.max(1, Math.floor((width - 100) / (cardW + gap)));

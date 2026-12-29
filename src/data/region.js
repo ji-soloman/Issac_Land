@@ -388,6 +388,10 @@ export const REGION = {
   },
   industry: {
     name: '工业区',
+    requireInfo: '解锁科技【工匠】',
+    canBuild({ tech }) {
+      return tech.craftsman_1;
+    },
     category: {
       industry: true,
     },
@@ -605,7 +609,7 @@ export const REGION = {
   dao_academy: {
     name: '悟道台',
     terrainInfo: '任意非水体',
-    effect_info: '每回合矿石+1，文化+3，魔石+1，若在平原食物额外+1，若在山脉魔石额外+1；住房+2，通用槽位+1，科技槽位+1',
+    effect_info: '每回合矿石+1，文化+3，魔石+1，若在平原食物额外+1，若在山脉魔石额外+1；住房+2，通用槽位+1，科技槽位+1（所有悟道台合计至多+2）',
     special_info: '复苏古人专属的学院特区',
     effect: {
       normal: {
@@ -633,13 +637,14 @@ export const REGION = {
     category: {
       academy: true,
     },
+    tech_research_slot_max: 2, // 科技槽位：建再多悟道台合计也只 +2（function.js getTechSlot）
     round: 5,
     color: 'special',
   },
   aorpse_ascension_altar: {
     name: '尸解飞升坛',
     terrainInfo: '任意地上地形',
-    effect_info: '每回合食物+1，文化+3，魔石+1；住房+2，通用槽位+1，科技槽位+1',
+    effect_info: '每回合食物+1，文化+3，魔石+1；住房+2，通用槽位+1，科技槽位+1（所有尸解飞升坛合计至多+2）',
     special_info: '虚海渡人专属的学院特区',
     effect: {
       normal: {
@@ -662,6 +667,7 @@ export const REGION = {
     category: {
       academy: true,
     },
+    tech_research_slot_max: 2, // 科技槽位：建再多尸解飞升坛合计也只 +2（function.js getTechSlot）
     round: 5,
     color: 'special',
   },
@@ -701,7 +707,7 @@ export const REGION = {
   academy_capital: {
     name: '奥术之城',
     terrainInfo: '主城区和学院区融合的特区',
-    effect_info: '每回合财富+1，文化+2，魔石+1；住房+3；额外可选择1个学派；学院可选择数量+1；科技研究回合数-1（至少为1）；驻扎4人口',
+    effect_info: '每回合财富+1，文化+2，魔石+1；住房+3；额外可选择1个学派；学院可选择数量+1；科技研究回合数-1（至少为1）；科技槽位+2；驻扎4人口',
     effect: {
       normal: {
         housing: 3,
@@ -709,6 +715,7 @@ export const REGION = {
         // 额外可选择1个学派：学派数量上限 +1（academyView.schoolSlotTotal）。分支名额仍由所有学派共用、受学院数量限制
         school_slot: 1,
         research_round: -1,      // 科技研究回合数-1（至少为1，techTree.getTechResearchRounds 结算）
+        tech_research_slot: 2,   // 科技槽位+2（function.js getTechSlot）
       },
       turn: {
         wealth: 1,

@@ -89,7 +89,7 @@ export const DUNGEON = {
       2: {
         name: '玛雅祭祀',
         type: "ranged",
-        image: "assets/dungeon/boss/5.png",
+        image: "assets/dungeon/boss/4.png",
         equipments: {},
         basic_stats: {
           physical_attack: 6,
@@ -124,7 +124,7 @@ export const DUNGEON = {
       1: {
         name: '玛雅祭祀',
         type: "ranged",
-        image: "assets/dungeon/boss/5.png",
+        image: "assets/dungeon/boss/4.png",
         equipments: {},
         basic_stats: {
           physical_attack: 8,
@@ -184,7 +184,7 @@ export const DUNGEON = {
       1: {
         name: '祭祀守卫',
         type: "fighting",
-        image: "assets/dungeon/boss/7.png",
+        image: "assets/dungeon/boss/5.png",
         equipments: {},
         basic_stats: {
           physical_attack: 0,
@@ -207,7 +207,7 @@ export const DUNGEON = {
       2: {
         name: '玛雅祭祀',
         type: "ranged",
-        image: "assets/dungeon/boss/5.png",
+        image: "assets/dungeon/boss/4.png",
         equipments: {},
         basic_stats: {
           physical_attack: 8,
@@ -243,7 +243,7 @@ export const DUNGEON = {
       1: {
         name: '羽蛇守护者',
         type: "ranged",
-        image: "assets/dungeon/boss/8.png",
+        image: "assets/dungeon/boss/7.png",
         equipments: {},
         basic_stats: {
           physical_attack: 12,
@@ -269,7 +269,7 @@ export const DUNGEON = {
       2: {
         name: '玛雅祭祀',
         type: "ranged",
-        image: "assets/dungeon/boss/5.png",
+        image: "assets/dungeon/boss/4.png",
         equipments: {},
         basic_stats: {
           physical_attack: 8,
@@ -292,7 +292,7 @@ export const DUNGEON = {
       3: {
         name: '祭祀守卫',
         type: "fighting",
-        image: "assets/dungeon/boss/7.png",
+        image: "assets/dungeon/boss/5.png",
         equipments: {},
         basic_stats: {
           physical_attack: 0,
@@ -327,10 +327,10 @@ export const DUNGEON = {
       1: {
         name: '雨神祭祀',
         type: "ranged",
-        image: "assets/dungeon/boss/9.png",
+        image: "assets/dungeon/boss/8.png",
         equipments: {},
         basic_stats: {
-          physical_attack: 10,
+          physical_attack: 6,
           spell_attack: 26,
           hp: 280,
           armor: 30,
@@ -353,7 +353,7 @@ export const DUNGEON = {
       2: {
         name: '玛雅祭祀',
         type: "ranged",
-        image: "assets/dungeon/boss/5.png",
+        image: "assets/dungeon/boss/4.png",
         equipments: {},
         basic_stats: {
           physical_attack: 8,
@@ -376,7 +376,7 @@ export const DUNGEON = {
       3: {
         name: '祭祀守卫',
         type: "fighting",
-        image: "assets/dungeon/boss/7.png",
+        image: "assets/dungeon/boss/5.png",
         equipments: {},
         basic_stats: {
           physical_attack: 17,
@@ -411,7 +411,7 @@ export const DUNGEON = {
       1: {
         name: '石甲巨像',
         type: "fighting",
-        image: "assets/dungeon/boss/10.png",
+        image: "assets/dungeon/boss/9.png",
         equipments: {},
         basic_stats: {
           physical_attack: 32,
@@ -458,7 +458,7 @@ export const DUNGEON = {
       3: {
         name: '祭祀守卫',
         type: "fighting",
-        image: "assets/dungeon/boss/7.png",
+        image: "assets/dungeon/boss/5.png",
         equipments: {},
         basic_stats: {
           physical_attack: 17,
@@ -493,11 +493,11 @@ export const DUNGEON = {
       1: {
         name: '冥契死神',
         type: "fighting",
-        image: "assets/dungeon/boss/11.png",
+        image: "assets/dungeon/boss/10.png",
         equipments: {},
         basic_stats: {
-          physical_attack: 38,
-          spell_attack: 30,
+          physical_attack: 28,
+          spell_attack: 28,
           hp: 750,
           armor: 45,
           mana: 200,
@@ -520,7 +520,7 @@ export const DUNGEON = {
       2: {
         name: '祭祀守卫',
         type: "fighting",
-        image: "assets/dungeon/boss/7.png",
+        image: "assets/dungeon/boss/5.png",
         equipments: {},
         basic_stats: {
           physical_attack: 0,

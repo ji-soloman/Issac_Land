@@ -149,8 +149,9 @@ export class TechTreeSystem {
     return ERA[tech.era]?.order ?? Infinity;
   }
 
-  /** 科技是否显示：只显示当前时代及更早时代的科技，还没到的时代整体隐藏 */
+  /** 科技是否显示：只显示当前时代及更早时代的科技，还没到的时代整体隐藏；GM（saveData.gm === true）显示全部时代 */
   isTechVisible(tech) {
+    if (this.saveData.gm === true) return Number.isFinite(this.getTechEraOrder(tech)); // 时代配置写错的照样不显示
     return this.getTechEraOrder(tech) <= this.getCurrentEraOrder();
   }
 

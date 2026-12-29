@@ -154,7 +154,9 @@ export class MilitaryUnitViewer {
       return;
     }
 
-    const soldiers = Object.entries(this.saveData.military ?? {});
+    // 阵亡的兵组（被野蛮人击败）：只有 GM 能看到，普通玩家的兵力表里直接隐藏
+    const soldiers = Object.entries(this.saveData.military ?? {})
+      .filter(([, s]) => this.saveData.gm === true || !s?.dead);
 
     if (soldiers.length === 0 && trainingList.length === 0) {
       const noDataText = this.scene.add.text(width / 2, topMargin + 100, '当前没有士兵', {

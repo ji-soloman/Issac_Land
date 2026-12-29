@@ -13,13 +13,13 @@ import { GRID_BTN_IMG } from '../../data/gridButtonImages.js';
 import { GarrisonManagePanel } from './gridMainOtherFunctions.js';
 import { DungeonSelector } from './dungeonSelector.js';
 import {
-  BARBARIAN_CONFIG, getBarbarianAt, isCityFallen, hasActiveMainCity, defeatBarbarian,
+  BARBARIAN_CONFIG, getBarbarianAt, isCityFallen, hasActiveMainCity, defeatBarbarian, grantBarbarianReward,
 } from '../../system/barbarian.js';
 
 const colorMap = {
   living: 0xF2D8A7,
   farm: 0x6DBE45,
-  mine: 0x7A7A7A,
+  mine: 0x2A9D8F, // 矿区：青绿色，和没建区域的灰色格子区分开
   harbor: 0x2E86C1,
   pasture: 0xA3B83A,
   military: 0xB03A2E,
@@ -467,7 +467,10 @@ export class GridPanel {
     const onWin = () => {
       const r = defeatBarbarian(data, groupId);
       const recoveredName = r?.recovered ? (data.map.grids[r.recovered]?.name || '主城') : null;
-      return recoveredName ? `击败野蛮人，夺回了【${recoveredName}】` : '击败野蛮人，野蛮人已被击退';
+      const head = recoveredName ? `击败野蛮人，夺回了【${recoveredName}】` : '击败野蛮人，野蛮人已被击退';
+      // 击退奖励直接进仓库（见 system/barbarian.js 的 BARBARIAN_CONFIG.reward）；夺回沦陷主城的不给
+      const rewardText = r && !r.recovered ? grantBarbarianReward(data) : '';
+      return rewardText ? `${head}\n${rewardText}` : head;
     };
     // 战斗结束时，己方被打倒的兵组标记阵亡（召唤物等不在存档里的单位跳过）
     const markDead = (battle) => {

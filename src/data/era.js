@@ -221,7 +221,8 @@ export const ERA = {
           let best = 0;
           for (const [gid, gn] of grids) {
             if (!gn?.isMain || !isCapitalRegion(gn.region)) continue;
-            best = Math.max(best, grids.filter(([, g]) => g?.hasMain === gid).length);
+            // 只算已经建成区域的格子（空地开发并入了、但还没建区域 / 区域还在建造中的不算）
+            best = Math.max(best, grids.filter(([, g]) => g?.hasMain === gid && !!g.region).length);
           }
           return best;
         },
@@ -273,7 +274,7 @@ export const ERA = {
 
 /**
  * 查询"进入下一个时代"的任务完成情况（顶部任务面板显示、回合末晋升判断共用同一份结果）。
- * @returns {{ nextKey: string, nextEra: object, missions: { info: string, done: boolean, current: number, target: number }[] } | null}
+ * @returns {{ nextKey: string, nextEra: object, missions: { id: string, info: string, done: boolean, current: number, target: number, gmPassed?: boolean }[] } | null}
  *          已经是最后一个时代时返回 null；下一个时代没有配置 mission 时 missions 为空数组。
  */
 export function getNextEraMissions(savedata, scene) {
@@ -285,8 +286,11 @@ export function getNextEraMissions(savedata, scene) {
   if (!nextEntry) return null;
   const [nextKey, nextEra] = nextEntry;
 
-  const missions = Object.values(nextEra.mission ?? {}).map(m => {
+  // GM【通过时代任务】手动标记通过的任务：saveData.storage.era_mission_pass = { [时代key]: { [任务编号]: true } }
+  const passed = savedata?.storage?.era_mission_pass?.[nextKey] ?? {};
+  const missions = Object.entries(nextEra.mission ?? {}).map(([id, m]) => {
     const target = Math.max(1, Number(m?.target) || 1);
+    if (passed[id]) return { id, info: m?.info ?? '', done: true, current: target, target, gmPassed: true };
     const ctx = { savedata, scene };
     let current = 0;
     let done = false;
@@ -304,7 +308,7 @@ export function getNextEraMissions(savedata, scene) {
       current = 0;
       done = false;
     }
-    return { info: m?.info ?? '', done, current, target };
+    return { id, info: m?.info ?? '', done, current, target };
   });
   return { nextKey, nextEra, missions };
 }
